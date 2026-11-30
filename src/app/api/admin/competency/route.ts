@@ -116,7 +116,22 @@ export async function PATCH(req: NextRequest) {
       update.clinicalSigner = body.clinicalSigner;
     }
     await adminDb.collection("supervisors").doc(supervisor.id).update(update);
-    return NextResponse.json({ success: true });
+    // A new clinical supervisor gets read access to every open candidate folder (and the previous one loses it).
+    let reshared = 0, reshareFailed = 0;
+    if (body.clinicalSigner === true) {
+      const open = (await col().get()).docs.map((d) => ({ id: d.id, ...d.data() }) as Assessment & { driveFolderId?: string })
+        .filter((x) => x.driveFolderId && x.evaluatorId && !["done", "withdrawn", "failed"].includes(x.stage));
+      const drive = driveClient();
+      const emails = new Map<string, string>();
+      for (const x of open) {
+        try {
+          if (!emails.has(x.evaluatorId!)) emails.set(x.evaluatorId!, String((await supervisorById(x.evaluatorId))?.email || ""));
+          await syncFolderReaders(drive, x.driveFolderId!, [emails.get(x.evaluatorId!), supervisor.email]);
+          reshared += 1;
+        } catch (error) { console.error("competency reshare", x.id, error); reshareFailed += 1; }
+      }
+    }
+    return NextResponse.json({ success: true, reshared, reshareFailed });
   }
 
   const a = await loadAssessment(clean(body.id));

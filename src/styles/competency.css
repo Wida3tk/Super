@@ -235,3 +235,24 @@
 .cp-msg.is-ok { background: #e7f7ef; color: #0b6b4a; }
 .cp-msg.is-bad { background: #fdecec; color: #a61d1d; }
 @media (max-width: 560px) { .cp-form { grid-template-columns: minmax(0, 1fr); } .cp-steps li { font-size: 10.5px; } }
+
+/* Interview slots and chat on the candidate page. */
+.cp-slots { display: grid; gap: 10px; }
+.cp-slot-day { display: grid; gap: 6px; }
+.cp-slot-day b { font-size: 13px; }
+.cp-slot-day div { display: flex; flex-wrap: wrap; gap: 6px; }
+.cp-slot-day button { min-width: 72px; height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--ca-line); background: var(--ca-soft); color: var(--ca-deep); font: inherit; font-size: 14px; font-weight: 700; cursor: pointer; font-variant-numeric: tabular-nums; }
+.cp-slot-day button:hover:not(:disabled) { background: var(--ca); color: #fff; }
+.cp-slot-day button:disabled { opacity: .5; cursor: wait; }
+/* The compact chat sizes itself (its own height and border). */
+.cp-chat, .cw-chat { min-width: 0; }
+.cw-slots { display: flex; flex-wrap: wrap; gap: 6px; }
+.cw-slot { display: inline-flex; align-items: center; gap: 6px; padding: 6px 10px; border-radius: 10px; background: #f8fafc; border: 1px solid var(--sk-line, #e6ebf2); font-size: 12.5px; font-variant-numeric: tabular-nums; }
+.cw-slot.is-booked { background: #e7f7ef; border-color: #a7e3c7; }
+.cw-slot button { border: 0; background: none; color: #a61d1d; font-size: 15px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.ca-drive { margin: 0; padding: 10px 14px; border-radius: 12px; font-size: 13px; display: grid; gap: 4px; }
+.ca-drive.is-ok { background: #e7f7ef; color: #0b6b4a; font-weight: 600; }
+.ca-drive.is-bad { background: #fdecec; color: #a61d1d; }
+.ca-drive code { padding: 1px 6px; border-radius: 6px; background: #fff; font-size: 12.5px; overflow-wrap: anywhere; }
+/* Card paragraph styles must not reach the chat bubbles (white text on the sender's own messages). */
+.cp-card .chat-thread p, .cw-card .chat-thread p { color: inherit; margin: 0; font-size: 14px; line-height: 1.7; }

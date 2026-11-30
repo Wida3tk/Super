@@ -111,3 +111,24 @@ export async function deleteFile(drive: drive_v3.Drive, fileId: string) {
     if (Number((error as { code?: number }).code) !== 404) throw error;
   }
 }
+
+/**
+ * Can the platform reach the shared drive with its own account? Shown on the
+ * admin page so a wrong or missing membership is found before a candidate uploads.
+ */
+export async function driveStatus() {
+  const account = process.env.FIREBASE_CLIENT_EMAIL?.trim() || "";
+  try {
+    const drive = driveClient();
+    const res = await Promise.race([
+      drive.drives.get({ driveId: COMPETENCY_DRIVE_ID, fields: "name,capabilities(canAddChildren,canDeleteChildren,canShare)" }),
+      new Promise<never>((_, reject) => setTimeout(() => reject(new Error("TIMEOUT")), 8000)),
+    ]);
+    const caps = res.data.capabilities || {};
+    const ok = !!(caps.canAddChildren && caps.canDeleteChildren && caps.canShare);
+    return { ok, account, name: res.data.name || "", problem: ok ? "" : "ROLE" };
+  } catch (error) {
+    const code = Number((error as { code?: number }).code);
+    return { ok: false, account, name: "", problem: code === 404 || code === 403 ? "NOT_MEMBER" : (error as Error).message === "TIMEOUT" ? "TIMEOUT" : code === 401 ? "AUTH" : "ERROR" };
+  }
+}

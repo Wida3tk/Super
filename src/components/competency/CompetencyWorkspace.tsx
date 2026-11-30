@@ -7,6 +7,7 @@ import {
   ATTESTATIONS, INTERVIEW_DOMAINS, INTERVIEW_ITEM_COUNT, MAX_INTERVIEWS, REVIEW_WORKING_DAYS, SCORES, TRACK_LABEL,
   credentialValid, daysLeft, interviewsUsed, isExpired, requiredDocuments, skillList, workingDaysSince, type Assessment,
 } from "@/lib/competency/model";
+import { ChatThread } from "@/components/messages/Chat";
 import "@/styles/competency.css";
 
 const ERRORS: Record<string, string> = {
@@ -33,8 +34,9 @@ async function call(body: Record<string, unknown>) {
   return { ok: res.ok, data };
 }
 
-export default function CompetencyWorkspace({ locale, supervisor, assessments, roles, evaluatorNames, initialId }: {
-  locale: string; supervisor: any; assessments: Assessment[]; roles: { evaluator: boolean; clinical: boolean }; evaluatorNames: Record<string, string>; initialId?: string;
+export default function CompetencyWorkspace({ locale, supervisor, assessments, roles, evaluatorNames, slots = [], initialId }: {
+  locale: string; supervisor: any; assessments: Assessment[]; roles: { evaluator: boolean; clinical: boolean }; evaluatorNames: Record<string, string>;
+  slots?: { id: string; at: string; bookedBy: string | null }[]; initialId?: string;
 }) {
   const today = new Date().toISOString().slice(0, 10);
   const mine = assessments.filter((a) => roles.evaluator && a.evaluatorId === supervisor.id);
@@ -60,6 +62,7 @@ export default function CompetencyWorkspace({ locale, supervisor, assessments, r
         <h1 style={{ margin: 0, fontSize: 22 }}>تقييمات الكفاءة</h1>
         <p style={{ margin: "4px 0 0", fontSize: 13.5, color: "#5b6880" }}>{roles.evaluator ? "المتدربون المرتبطون بك: راجع المتطلبات، وأجرِ المقابلة، ووقّع نموذج الـ 15 ساعة." : "النماذج التي وقّعها المقيّمون وتنتظر توقيعك الثاني."}</p>
       </div>
+      {roles.evaluator && <Slots slots={slots} names={Object.fromEntries(assessments.map((a) => [a.id, a.name]))} meetLink={String(supervisor.competencyMeetLink || "")} />}
       {all.length === 0 ? <div className="cw-empty">لا يوجد متدربون في تقييم الكفاءة مرتبطون بك حاليًا.</div> : (
         <div className="cw-layout">
           <aside className="cw-side" aria-label="قائمة التقييمات">
@@ -114,6 +117,7 @@ function Detail({ a, locale, supervisor, roles, today }: { a: Assessment; locale
       {(a.interviews || []).length > 0 && (
         <section className="cw-card"><h3>سجل المقابلات</h3>{(a.interviews || []).map((i, n) => <p key={n}>{n + 1}. {String(i.at || "").replace("T", " ")} · {i.result === "pass" ? "اجتياز" : i.result === "fail" ? "عدم اجتياز" : "لم يحضر"}{i.comments ? ` · ${i.comments}` : ""}</p>)}</section>
       )}
+      {isEvaluator && !["withdrawn"].includes(a.stage) && <ChatCard a={a} />}
       {isEvaluator && <SkillList a={a} />}
     </>
   );
@@ -349,6 +353,70 @@ function ClinicalPanel({ a, supervisor, today }: { a: Assessment; supervisor: an
       {!valid && <p className="ca-error">{ERRORS[supervisor.credentialExpiresAt && supervisor.credentialNumber ? "CREDENTIAL_EXPIRED" : "CREDENTIAL_MISSING"]}</p>}
       {error && <p className="ca-error" role="alert">{error}</p>}
       <button type="button" className="ca-btn-sm is-primary" style={{ justifySelf: "start" }} disabled={busy || !valid || !nameOk(nameEn)} onClick={sign}>{busy ? "جارٍ التوقيع…" : "توقيع وإصدار النموذج"}</button>
+    </section>
+  );
+}
+
+function ChatCard({ a }: { a: Assessment }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <section className="cw-card">
+      <div className="cw-top"><h3>المحادثة مع {a.name}</h3><button type="button" className="ca-btn-sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "إخفاء" : "فتح المحادثة"}</button></div>
+      {open && <div className="cw-chat"><ChatThread as="supervisor" id={`ce__${a.id}`} title={a.name} subtitle="تقييم الكفاءة" compact /></div>}
+    </section>
+  );
+}
+
+const SLOT_ERRORS: Record<string, string> = { INVALID_TIME: "اختر وقتًا قادمًا.", DUPLICATE: "هذا الموعد مضاف بالفعل.", TOO_MANY: "وصلت للحد: 60 موعدًا قادمًا.", BOOKED: "هذا الموعد محجوز ولا يُحذف. غيّر موعد المتدرب من ملفه.", INVALID_LINK: "الرابط يبدأ بـ https://" };
+
+/** The evaluator's interview slots: candidates book them from their page. */
+function Slots({ slots, names, meetLink }: { slots: { id: string; at: string; bookedBy: string | null }[]; names: Record<string, string>; meetLink: string }) {
+  const router = useRouter();
+  const [open, setOpen] = useState(false);
+  const [at, setAt] = useState("");
+  const [link, setLink] = useState(meetLink);
+  const [busy, setBusy] = useState(false);
+  const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const free = slots.filter((s) => !s.bookedBy).length;
+  async function post(body: Record<string, unknown>, ok: string) {
+    setBusy(true); setMsg(null);
+    const res = await fetch("/api/competency/slots", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    setBusy(false);
+    if (!res.ok) return setMsg({ ok: false, text: SLOT_ERRORS[data.error] || "تعذّر الحفظ." });
+    setMsg({ ok: true, text: ok });
+    if (body.action === "add") setAt("");
+    router.refresh();
+  }
+  return (
+    <section className="cw-card" aria-label="مواعيد المقابلات">
+      <div className="cw-top">
+        <div><h3>مواعيدي لمقابلات الكفاءة</h3><p>{free} موعد متاح · {slots.length - free} محجوز. يختار المتدرب منها بعد اعتماد متطلباته (بتوقيت السعودية).</p></div>
+        <button type="button" className="ca-btn-sm" aria-expanded={open} onClick={() => setOpen((v) => !v)}>{open ? "إخفاء" : "إدارة المواعيد"}</button>
+      </div>
+      {open && (
+        <>
+          <div className="cw-fields">
+            <label>موعد جديد (30 دقيقة)<input type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} /></label>
+            <button type="button" className="ca-btn-sm is-primary" disabled={busy || !at} onClick={() => post({ action: "add", at }, "أُضيف الموعد.")}>إضافة</button>
+          </div>
+          <div className="cw-fields">
+            <label>رابط الاجتماع الثابت (يصل المتدرب مع الحجز)<input dir="ltr" placeholder="https://meet.google.com/…" value={link} onChange={(e) => setLink(e.target.value)} /></label>
+            <button type="button" className="ca-btn-sm" disabled={busy || link === meetLink} onClick={() => post({ action: "link", link }, "حُفظ الرابط.")}>حفظ الرابط</button>
+          </div>
+          {msg && <p className={msg.ok ? "ca-notice is-ok" : "ca-error"} role="status">{msg.text}</p>}
+          {slots.length === 0 ? <p>لا مواعيد بعد.</p> : (
+            <div className="cw-slots">
+              {slots.map((s) => (
+                <span key={s.id} className={`cw-slot ${s.bookedBy ? "is-booked" : ""}`}>
+                  {s.at.replace("T", " ")}{s.bookedBy ? ` · ${names[s.bookedBy] || "محجوز"}` : ""}
+                  {!s.bookedBy && <button type="button" aria-label={`حذف موعد ${s.at.replace("T", " ")}`} disabled={busy} onClick={() => post({ action: "remove", slotId: s.id }, "حُذف الموعد.")}>×</button>}
+                </span>
+              ))}
+            </div>
+          )}
+        </>
+      )}
     </section>
   );
 }

@@ -28,6 +28,12 @@ export const MAX_INTERVIEWS = 3;
 export const REVIEW_WORKING_DAYS = 5;
 export const VIDEO_RETENTION_DAYS = 90;
 export const MAX_VIDEO_MB = 300;
+/** A booked interview can be moved up to this many hours before it. */
+export const RESCHEDULE_HOURS = 24;
+
+/** Interview times are Riyadh time (UTC+3 all year), as "YYYY-MM-DDTHH:mm". */
+export const riyadhNow = (now = Date.now()) => new Date(now + 3 * 3600e3).toISOString().slice(0, 16);
+export const hoursUntil = (at: string, now = Date.now()) => (Date.parse(`${at}:00+03:00`) - now) / 3600e3;
 
 export interface SlotDef { key: string; title: string; kind: "video" | "sheet" | "document"; hint?: string }
 export interface SkillDef { n: number; key: string; title: string; sheet?: string }
@@ -122,7 +128,7 @@ export interface Assessment {
   submittedAt?: string | null;
   reviewDueFrom?: string | null;
   interviews?: Interview[];
-  nextInterview?: { at: string; link?: string } | null;
+  nextInterview?: { at: string; link?: string | null; slotId?: string | null } | null;
   verification?: { periodStart?: string; periodEnd?: string; evaluator?: Signature; clinical?: Signature };
   credited?: { evaluatorId: string; month: string; reason: string } | null;
   completedAt?: string | null;

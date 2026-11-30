@@ -62,10 +62,13 @@ export async function POST(req: NextRequest) {
     const link = clean(body.link, 400);
     if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at) || at.slice(0, 10) < today) return NextResponse.json({ error: "INVALID_TIME" }, { status: 400 });
     if (link && !/^https:\/\//.test(link)) return NextResponse.json({ error: "INVALID_LINK" }, { status: 400 });
-    await ref.update({ nextInterview: { at, link: link || null }, updatedAt: now });
+    // A time set by hand replaces a booked slot: the slot is freed for others.
+    if (a.nextInterview?.slotId) await adminDb.collection("competencySlots").doc(a.nextInterview.slotId).update({ bookedBy: null, updatedAt: now }).catch(() => undefined);
+    const meetLink = link || String(actor.supervisor?.competencyMeetLink || "") || null;
+    await ref.update({ nextInterview: { at, link: meetLink, slotId: null }, updatedAt: now });
     await log(a.id, "scheduled", actor.email, { at });
     const [d, t] = at.split("T");
-    await notify({ to: a.email, subject: "موعد مقابلة تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: [`موعد مقابلتك: ${d} الساعة ${t} (بتوقيت السعودية)، ومدتها 30 دقيقة.`, `هذه المحاولة ${interviewsUsed(a) + 1} من ${MAX_INTERVIEWS}.`, ...(link ? [`رابط الاجتماع: ${link}`] : [])], action: { label: "فتح صفحتي", path: candidatePath } });
+    await notify({ to: a.email, subject: "موعد مقابلة تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: [`موعد مقابلتك: ${d} الساعة ${t} (بتوقيت السعودية)، ومدتها 30 دقيقة.`, `هذه المحاولة ${interviewsUsed(a) + 1} من ${MAX_INTERVIEWS}.`, ...(meetLink ? [`رابط الاجتماع: ${meetLink}`] : [])], action: { label: "فتح صفحتي", path: candidatePath } });
     return NextResponse.json({ success: true });
   }
 

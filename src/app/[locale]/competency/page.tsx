@@ -2,6 +2,8 @@ import { redirect } from "next/navigation";
 import CandidatePortal from "@/components/competency/CandidatePortal";
 import { getSessionUser } from "@/lib/auth/serverAuth";
 import { currentCandidateAssessment, supervisorById } from "@/lib/competency/server";
+import { adminDb } from "@/lib/firebase/admin";
+import { hoursUntil } from "@/lib/competency/model";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +22,14 @@ export default async function CompetencyCandidatePage({ params }: { params: Prom
     );
   }
   const evaluator = await supervisorById(a.evaluatorId);
+  // The evaluator's free interview slots, at least 2 hours ahead (only needed at the interview stage).
+  let slots: { id: string; at: string }[] = [];
+  if (a.stage === "interview" && a.evaluatorId) {
+    const snap = await adminDb.collection("competencySlots").where("supervisorId", "==", a.evaluatorId).get();
+    slots = snap.docs.map((d) => ({ id: d.id, at: String(d.data().at), bookedBy: d.data().bookedBy }))
+      .filter((s) => !s.bookedBy && hoursUntil(s.at) >= 2).map(({ id, at }) => ({ id, at })).sort((x, y) => x.at.localeCompare(y.at)).slice(0, 40);
+  }
   const { history: _h, ...safe } = a as typeof a & { history?: unknown };
   void _h;
-  return <CandidatePortal locale={locale} assessment={JSON.parse(JSON.stringify(safe))} evaluatorName={evaluator?.name ? String(evaluator.name) : ""} today={new Date().toISOString().slice(0, 10)} />;
+  return <CandidatePortal locale={locale} assessment={JSON.parse(JSON.stringify(safe))} evaluatorName={evaluator?.name ? String(evaluator.name) : ""} slots={slots} today={new Date().toISOString().slice(0, 10)} />;
 }

@@ -3,12 +3,14 @@
  * - "st": a supervisor and their current trainee
  * - "at": the administration and a trainee
  * - "as": the administration and a supervisor
+ * - "ce": a competency candidate and their evaluator (keyed by the assessment,
+ *   so a change of evaluator hands the thread over)
  * Messages cannot be edited or deleted: the thread is part of the supervision
  * record. The administration can open any thread; it writes only in its own.
  */
 
-export type ChatRole = "admin" | "supervisor" | "trainee";
-export type ConversationKind = "st" | "at" | "as";
+export type ChatRole = "admin" | "supervisor" | "trainee" | "candidate";
+export type ConversationKind = "st" | "at" | "as" | "ce";
 
 export const MESSAGE_MAX = 2000;
 const SEP = "__";
@@ -19,9 +21,11 @@ export interface ParsedConversation {
   kind: ConversationKind;
   supervisorId: string | null;
   traineeId: string | null;
+  assessmentId?: string | null;
 }
 
-export function conversationId(kind: ConversationKind, ids: { supervisorId?: string | null; traineeId?: string | null }) {
+export function conversationId(kind: ConversationKind, ids: { supervisorId?: string | null; traineeId?: string | null; assessmentId?: string | null }) {
+  if (kind === "ce") return `ce${SEP}${ids.assessmentId}`;
   if (kind === "st") return `st${SEP}${ids.supervisorId}${SEP}${ids.traineeId}`;
   if (kind === "at") return `at${SEP}${ids.traineeId}`;
   return `as${SEP}${ids.supervisorId}`;
@@ -34,6 +38,7 @@ export function parseConversationId(id: unknown): ParsedConversation | null {
   if (kind === "st" && validId(a) && validId(b)) return { kind, supervisorId: a, traineeId: b };
   if (kind === "at" && validId(a) && b === undefined) return { kind, supervisorId: null, traineeId: a };
   if (kind === "as" && validId(a) && b === undefined) return { kind, supervisorId: a, traineeId: null };
+  if (kind === "ce" && validId(a) && b === undefined) return { kind, supervisorId: null, traineeId: null, assessmentId: a };
   return null;
 }
 
@@ -41,6 +46,7 @@ export function parseConversationId(id: unknown): ParsedConversation | null {
 export function participants(kind: ConversationKind): ChatRole[] {
   if (kind === "st") return ["supervisor", "trainee"];
   if (kind === "at") return ["admin", "trainee"];
+  if (kind === "ce") return ["supervisor", "candidate"];
   return ["admin", "supervisor"];
 }
 
@@ -50,8 +56,14 @@ export type Access = "write" | "read" | null;
  * @param trainee the trainee in the conversation, for supervisor threads: only
  * their current supervisor may take part, so a transfer hands the thread over.
  */
-export function accessFor(conversation: ParsedConversation, actor: { role: ChatRole; id: string }, trainee?: { currentSupervisorId?: string | null } | null): Access {
+export function accessFor(conversation: ParsedConversation, actor: { role: ChatRole; id: string }, trainee?: { currentSupervisorId?: string | null } | null, assessment?: { evaluatorId?: string | null } | null): Access {
   const { kind, supervisorId, traineeId } = conversation;
+  if (kind === "ce") {
+    if (!assessment) return null;
+    if (actor.role === "admin") return "read";
+    if (actor.role === "supervisor") return assessment.evaluatorId && actor.id === assessment.evaluatorId ? "write" : null;
+    return actor.role === "candidate" && actor.id === conversation.assessmentId ? "write" : null;
+  }
   if (actor.role === "admin") return kind === "st" ? "read" : "write";
   if (kind === "st") {
     if (!trainee || trainee.currentSupervisorId !== supervisorId) return null;
@@ -70,7 +82,7 @@ export function cleanMessage(text: unknown) {
   return { text: value };
 }
 
-export const ROLE_LABEL: Record<ChatRole, string> = { admin: "الإدارة", supervisor: "المشرف", trainee: "المتدرب" };
+export const ROLE_LABEL: Record<ChatRole, string> = { admin: "الإدارة", supervisor: "المشرف", trainee: "المتدرب", candidate: "المتدرب" };
 
 export interface ConversationSummary {
   id: string;

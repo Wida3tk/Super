@@ -63,3 +63,21 @@ describe("cleanMessage", () => {
     expect(cleanMessage("a\u0000b")).toEqual({ text: "ab" });
   });
 });
+
+describe("competency threads", () => {
+  const ce = parseConversationId(conversationId("ce", { assessmentId: "A1" }))!;
+  it("round-trips and has the candidate and evaluator as participants", () => {
+    expect(ce).toEqual({ kind: "ce", supervisorId: null, traineeId: null, assessmentId: "A1" });
+    expect(participants("ce")).toEqual(["supervisor", "candidate"]);
+  });
+  it("lets only the current evaluator and the candidate write; the administration reads", () => {
+    const a = { evaluatorId: "S1" };
+    expect(accessFor(ce, { role: "supervisor", id: "S1" }, null, a)).toBe("write");
+    expect(accessFor(ce, { role: "candidate", id: "A1" }, null, a)).toBe("write");
+    expect(accessFor(ce, { role: "admin", id: "admin" }, null, a)).toBe("read");
+    expect(accessFor(ce, { role: "supervisor", id: "S2" }, null, a)).toBeNull();
+    expect(accessFor(ce, { role: "candidate", id: "A2" }, null, a)).toBeNull();
+    expect(accessFor(ce, { role: "trainee", id: "A1" }, null, a)).toBeNull();
+    expect(accessFor(ce, { role: "supervisor", id: "S1" }, null, null)).toBeNull();
+  });
+});

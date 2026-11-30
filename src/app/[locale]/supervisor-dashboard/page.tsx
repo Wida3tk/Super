@@ -145,6 +145,13 @@ export default async function SupervisorDashboardPage({ params, searchParams }: 
     for (const snap of [mine, waiting, signed]) snap?.docs.forEach((d) => byId.set(d.id, { id: d.id, ...d.data() }));
     competency = [...byId.values()];
   }
+  // The evaluator's interview slots from yesterday on (booked ones show the candidate).
+  let competencySlots: { id: string; at: string; bookedBy: string | null }[] = [];
+  if (competencyRoles.evaluator) {
+    const since = new Date(Date.now() + 3 * 3600e3 - 86400e3).toISOString().slice(0, 16);
+    const snap = await adminDb.collection("competencySlots").where("supervisorId", "==", supervisor.id).get();
+    competencySlots = snap.docs.map((d) => ({ id: d.id, at: String(d.data().at), bookedBy: d.data().bookedBy || null })).filter((x) => x.at >= since).sort((x, y) => x.at.localeCompare(y.at));
+  }
   const evaluatorNames: Record<string, string> = competencyRoles.clinical
     ? Object.fromEntries((await adminDb.collection("supervisors").where("competencyEvaluator", "==", true).get()).docs.map((d) => [d.id, String(d.data().name || "")]))
     : {};
@@ -183,6 +190,7 @@ export default async function SupervisorDashboardPage({ params, searchParams }: 
       graduates={graduates}
       competency={JSON.parse(JSON.stringify(competency))}
       competencyRoles={competencyRoles}
+      competencySlots={competencySlots}
       evaluatorNames={evaluatorNames}
       initialAssessmentId={typeof query.assessment === "string" ? query.assessment : undefined}
       cycles={JSON.parse(JSON.stringify(cycles))}
