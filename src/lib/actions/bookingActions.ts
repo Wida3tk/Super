@@ -205,7 +205,7 @@ export async function createBooking(
       const end = new Date(new Date(startDateTime).getTime() + 30 * 60 * 1000);
       const calendarEvent = await createCalendarEvent({
         summary: `${bookingType === "consultation" ? "استشارة" : "مقابلة إشراف أولية"} — ${bookingData.studentName}`,
-        description: `موعد عبر منصة سلوكيرا مع ${supervisor.name}. رقم الحجز: ${referenceNumber}`,
+        description: `موعد عبر واجهة الإشراف الموحدة | سلوكيرا مع ${supervisor.name}. رقم الحجز: ${referenceNumber}`,
         startDateTime,
         endDateTime: end.toISOString(),
         attendeeEmails: supervisor.email

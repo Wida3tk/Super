@@ -39,7 +39,7 @@ async function linkEvaluator(a: Assessment, evaluatorId: string, adminEmail: str
     update.invitedAt = now;
     inviteLink = invite.link;
     await notify({
-      to: a.email, subject: "بدء خدمة تقييم الكفاءة في سلوكيرا", greeting: `مرحبًا ${a.name}`,
+      to: a.email, subject: "بدء خدمة تقييم الكفاءة في واجهة الإشراف الموحدة | سلوكيرا", greeting: `مرحبًا ${a.name}`,
       lines: [`أهلًا بك في خدمة تقييم الكفاءة لفني تحليل السلوك (${TRACK_LABEL[a.track]}). المقيّم: ${evaluator.name}.`, "الخطوة الأولى: إنشاء كلمة المرور من الزر أدناه، ثم الدخول إلى صفحة الخدمة لتعبئة الإقرار والبيانات ورفع المتطلبات.", "مدة الخدمة 3 أشهر من تاريخ التسجيل والدفع."],
       action: { label: "إنشاء كلمة المرور", url: invite.link },
     });

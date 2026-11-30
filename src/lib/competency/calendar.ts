@@ -23,7 +23,7 @@ export async function syncInterviewEvent(params: {
     }
     const event = await createCalendarEvent({
       summary: `مقابلة تقييم الكفاءة — ${params.candidateName}`,
-      description: `مقابلة تقييم الكفاءة (30 دقيقة) عبر منصة سلوكيرا مع ${params.evaluatorName}.`,
+      description: `مقابلة تقييم الكفاءة (30 دقيقة) عبر واجهة الإشراف الموحدة | سلوكيرا مع ${params.evaluatorName}.`,
       startDateTime: start,
       endDateTime: end,
       attendeeEmails: [params.candidateEmail, params.evaluatorEmail].filter((e): e is string => !!e),

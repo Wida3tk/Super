@@ -4,11 +4,12 @@ import { getMessages } from "next-intl/server";
 import { notFound } from "next/navigation";
 import { routing } from "@/i18n/routing";
 import type { Metadata } from "next";
+import { SYSTEM_TITLE } from "@/lib/brand";
 
 export const metadata: Metadata = {
-  title: "الواجهة الموحّدة للإشراف | سلوكيرا",
+  title: SYSTEM_TITLE,
   description:
-    "احجز مقابلة أولية لبدء إشراف تحليل السلوك التطبيقي أو استشارة في إدارة السلوك التنظيمي عبر الواجهة الموحّدة للإشراف.",
+    "احجز مقابلة أولية لبدء إشراف تحليل السلوك التطبيقي أو استشارة في إدارة السلوك التنظيمي عبر واجهة الإشراف الموحدة.",
 };
 
 export const viewport = {
