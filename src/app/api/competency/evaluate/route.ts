@@ -3,6 +3,7 @@ export const runtime = "nodejs";
 import { NextRequest, NextResponse } from "next/server";
 import { ATTESTATIONS, INTERVIEW_ITEM_COUNT, SCORES, afterInterview, applyReview, credentialValid, interviewsUsed, MAX_INTERVIEWS, type Interview, type Signature } from "@/lib/competency/model";
 import { creditFor } from "@/lib/competency/credit";
+import { syncInterviewEvent } from "@/lib/competency/calendar";
 import { adminDb } from "@/lib/firebase/admin";
 import { actorFor, clinicalSigner, col, loadAssessment, log, notify } from "@/lib/competency/server";
 
@@ -65,10 +66,13 @@ export async function POST(req: NextRequest) {
     // A time set by hand replaces a booked slot: the slot is freed for others.
     if (a.nextInterview?.slotId) await adminDb.collection("competencySlots").doc(a.nextInterview.slotId).update({ bookedBy: null, updatedAt: now }).catch(() => undefined);
     const meetLink = link || String(actor.supervisor?.competencyMeetLink || "") || null;
-    await ref.update({ nextInterview: { at, link: meetLink, slotId: null }, updatedAt: now });
+    await ref.update({ nextInterview: { at, link: meetLink, slotId: null, calendarEventId: a.nextInterview?.calendarEventId || null }, updatedAt: now });
+    // The evaluator's Google Calendar: a new invitation, or the same event moved.
+    const event = await syncInterviewEvent({ assessmentId: a.id, candidateName: a.name, candidateEmail: a.email, evaluatorName: actor.name, evaluatorEmail: actor.email, at, existingEventId: a.nextInterview?.calendarEventId });
+    if (event) await ref.update({ "nextInterview.calendarEventId": event.eventId, ...(!meetLink && event.meetLink ? { "nextInterview.link": event.meetLink } : {}) });
     await log(a.id, "scheduled", actor.email, { at });
     const [d, t] = at.split("T");
-    await notify({ to: a.email, subject: "موعد مقابلة تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: [`موعد مقابلتك: ${d} الساعة ${t} (بتوقيت السعودية)، ومدتها 30 دقيقة.`, `هذه المحاولة ${interviewsUsed(a) + 1} من ${MAX_INTERVIEWS}.`, ...(meetLink ? [`رابط الاجتماع: ${meetLink}`] : [])], action: { label: "فتح صفحتي", path: candidatePath } });
+    await notify({ to: a.email, subject: "موعد مقابلة تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: [`موعد مقابلتك: ${d} الساعة ${t} (بتوقيت السعودية)، ومدتها 30 دقيقة.`, `هذه المحاولة ${interviewsUsed(a) + 1} من ${MAX_INTERVIEWS}.`, ...(meetLink || event?.meetLink ? [`رابط الاجتماع: ${meetLink || event?.meetLink}`] : [])], action: { label: "فتح صفحتي", path: candidatePath } });
     return NextResponse.json({ success: true });
   }
 
