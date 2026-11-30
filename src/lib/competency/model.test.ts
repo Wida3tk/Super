@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
-  INTERVIEW_ITEM_COUNT, SKILLS, addMonths, afterInterview, alertsOf, applyReview, boardStage, credentialValid,
+  INTERVIEW_ITEM_COUNT, SKILLS, isCandidateAssessment, addMonths, afterInterview, alertsOf, applyReview, boardStage, credentialValid,
   daysLeft, deadlineOf, isExpired, readiness, reachedInterview, requiredDocuments, workingDaysSince, type Assessment,
 } from "./model";
 
@@ -60,11 +60,11 @@ describe("submission and review", () => {
 });
 
 describe("interviews and credit", () => {
-  it("allows 3 attempts; a no-show uses one", () => {
+  it("allows 2 attempts; a no-show uses one", () => {
     expect(afterInterview(base({ stage: "interview" }), "fail")).toEqual({ stage: "interview", credit: null });
-    const two = base({ stage: "interview", interviews: [{ result: "fail" }, { result: "absent" }] });
-    expect(afterInterview(two, "absent")).toEqual({ stage: "failed", credit: "attempts_used" });
-    expect(afterInterview(two, "pass")).toEqual({ stage: "sign", credit: "passed" });
+    const one = base({ stage: "interview", interviews: [{ result: "absent" }] });
+    expect(afterInterview(one, "fail")).toEqual({ stage: "failed", credit: "attempts_used" });
+    expect(afterInterview(one, "pass")).toEqual({ stage: "sign", credit: "passed" });
   });
   it("credits a candidate who stops only after reaching the interview", () => {
     expect(reachedInterview(base({ stage: "fix" }))).toBe(false);
@@ -73,6 +73,10 @@ describe("interviews and credit", () => {
 });
 
 describe("checks", () => {
+  it("ignores supervisor competency scores stored in the same collection", () => {
+    expect(isCandidateAssessment({ traineeId: "t", supervisorId: "s", scores: {}, totalScore: 3 })).toBe(false);
+    expect(isCandidateAssessment(base() as unknown as Record<string, unknown>)).toBe(true);
+  });
   it("blocks an expired credential", () => {
     expect(credentialValid("2026-10-01", "2026-11-01")).toBe(false);
     expect(credentialValid("2027-03-01", "2026-11-01")).toBe(true);

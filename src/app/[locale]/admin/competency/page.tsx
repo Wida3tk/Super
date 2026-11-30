@@ -4,7 +4,7 @@ import CompetencyBoard, { type BoardEvaluator } from "@/components/competency/Co
 import { requireAdmin } from "@/lib/auth/serverAuth";
 import { adminDb } from "@/lib/firebase/admin";
 import { COMPETENCY_DRIVE_ID, driveStatus } from "@/lib/competency/drive";
-import type { Assessment } from "@/lib/competency/model";
+import { isCandidateAssessment, type Assessment } from "@/lib/competency/model";
 
 /** «تقييم الكفاءة»: every ABAT competency candidate by stage, and who may evaluate. */
 export default async function CompetencyPage({ params }: { params: Promise<{ locale: string }> }) {
@@ -15,7 +15,7 @@ export default async function CompetencyPage({ params }: { params: Promise<{ loc
     adminDb.collection("supervisors").select("name", "email", "isActive", "isDemo", "accountType", "competencyEvaluator", "clinicalSigner", "credentialType", "credentialNumber", "credentialExpiresAt").get(),
     driveStatus(),
   ]);
-  const assessments = assessmentsSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Assessment);
+  const assessments = assessmentsSnap.docs.filter((d) => isCandidateAssessment(d.data())).map((d) => ({ id: d.id, ...d.data() }) as Assessment);
   const supervisors: BoardEvaluator[] = supervisorsSnap.docs
     .filter((d) => !d.data().isDemo)
     .map((d) => {

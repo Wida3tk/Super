@@ -3,7 +3,7 @@ export const runtime = "nodejs";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/serverAuth";
-import { isExpired, reachedInterview, TRACK_LABEL, type Assessment, type Track } from "@/lib/competency/model";
+import { attemptsLabel, isExpired, MAX_INTERVIEWS, reachedInterview, TRACK_LABEL, type Assessment, type Track } from "@/lib/competency/model";
 import { creditFor } from "@/lib/competency/credit";
 import { candidateInviteLink, clinicalSigner, col, loadAssessment, log, notify, supervisorById } from "@/lib/competency/server";
 import { driveClient, ensureCandidateFolder, syncFolderReaders } from "@/lib/competency/drive";
@@ -164,7 +164,7 @@ export async function PATCH(req: NextRequest) {
     const credit = ended && reachedInterview(a) ? creditFor(a, a.stage === "failed" ? "attempts_used" : "expired_after_interview", now) : null;
     await col().doc(a.id).update({ paidAt, stage, interviews: [], nextInterview: null, previousPeriods: previous, ...(credit ? { credited: credit } : {}), updatedAt: now });
     await log(a.id, "renewed", by, { paidAt });
-    await notify({ to: a.email, subject: "تجديد خدمة تقييم الكفاءة", greeting: `مرحبًا ${a.name}`, lines: ["تم تجديد الخدمة لمدة 3 أشهر جديدة، ومعها 3 محاولات للمقابلة."], action: { label: "فتح صفحة الخدمة", path: "/ar/competency" } });
+    await notify({ to: a.email, subject: "تجديد خدمة تقييم الكفاءة", greeting: `مرحبًا ${a.name}`, lines: [`تم تجديد الخدمة لمدة 3 أشهر جديدة، ومعها ${attemptsLabel(MAX_INTERVIEWS)} للمقابلة.`], action: { label: "فتح صفحة الخدمة", path: "/ar/competency" } });
     return NextResponse.json({ success: true });
   }
 
