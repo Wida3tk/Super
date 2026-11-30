@@ -46,6 +46,7 @@ interface Props {
   graduates?: Graduate[];
   competency?: any[];
   competencyRoles?: { evaluator: boolean; clinical: boolean };
+  competencySlots?: { id: string; at: string; bookedBy: string | null }[];
   evaluatorNames?: Record<string, string>;
   initialAssessmentId?: string;
   cycles: Record<string, Cycle>;
@@ -245,6 +246,7 @@ export default function SupervisorPortal(props: Props) {
             assessments={props.competency || []}
             roles={props.competencyRoles || { evaluator: false, clinical: false }}
             evaluatorNames={props.evaluatorNames || {}}
+            slots={props.competencySlots || []}
             initialId={props.initialAssessmentId}
           />
         )}

@@ -37,7 +37,16 @@ async function call(method: "POST" | "PATCH", body: Record<string, unknown>) {
   return { ok: res.ok, data };
 }
 
-export default function CompetencyBoard({ locale, assessments, supervisors, driveUrl, today }: { locale: string; assessments: Assessment[]; supervisors: BoardEvaluator[]; driveUrl: string; today: string }) {
+export interface DriveState { ok: boolean; account: string; name: string; problem: string }
+const DRIVE_PROBLEM: Record<string, string> = {
+  NOT_MEMBER: "حساب المنصة ليس عضوًا في المساحة المشتركة «تقييم الكفاءة».",
+  ROLE: "حساب المنصة عضو، لكن صلاحيته أقل من «مدير المحتوى»، فلا يستطيع الحذف أو المشاركة.",
+  AUTH: "مفتاح حساب المنصة غير صالح.",
+  TIMEOUT: "لم يرد الدرايف في الوقت المحدد. حدّثي الصفحة بعد قليل.",
+  ERROR: "تعذّر الاتصال بالدرايف.",
+};
+
+export default function CompetencyBoard({ locale, assessments, supervisors, driveUrl, drive, today }: { locale: string; assessments: Assessment[]; supervisors: BoardEvaluator[]; driveUrl: string; drive?: DriveState; today: string }) {
   const router = useRouter();
   const [filter, setFilter] = useState<Alert | null>(null);
   const [evaluator, setEvaluator] = useState("all");
@@ -85,6 +94,18 @@ export default function CompetencyBoard({ locale, assessments, supervisors, driv
           <button type="button" className="ca-btn is-primary" onClick={() => setAdding(true)}><UiIcon name="plus" size={16} /> إضافة متدرب للتقييم</button>
         </div>
       </header>
+
+      {drive && (drive.ok
+        ? <p className="ca-drive is-ok" role="status">الدرايف متصل: المنصة ترفع إلى «{drive.name}» وتشارك المجلدات وتحذف الفيديوهات القديمة.</p>
+        : (
+          <div className="ca-drive is-bad" role="alert">
+            <b>الرفع لن يعمل حتى يُصلح الاتصال بالدرايف.</b>
+            <span>{DRIVE_PROBLEM[drive.problem] || DRIVE_PROBLEM.ERROR}</span>
+            {["NOT_MEMBER", "ROLE"].includes(drive.problem) && drive.account && (
+              <span>الحل: افتحي المساحة المشتركة ← إدارة الأعضاء ← أضيفي هذا البريد بصلاحية «مدير المحتوى»: <code dir="ltr">{drive.account}</code> <button type="button" className="ca-linkbtn" onClick={() => navigator.clipboard?.writeText(drive.account)}>نسخ</button></span>
+            )}
+          </div>
+        ))}
 
       {notice && (
         <p className={`ca-notice ${notice.ok ? "is-ok" : "is-bad"}`} role="status">
@@ -296,7 +317,8 @@ function Permissions({ supervisors, onSaved, onError }: { supervisors: BoardEval
     setBusy(s.id);
     const { ok, data } = await call("PATCH", { action: "permissions", supervisorId: s.id, ...body });
     setBusy(null);
-    if (!ok) onError(err(data.error)); else onSaved(text);
+    if (!ok) onError(err(data.error));
+    else onSaved(data.reshareFailed ? `${text} تعذّرت مشاركة ${data.reshareFailed} من المجلدات معه.` : data.reshared ? `${text} وفُتحت له مجلدات ${data.reshared} من المتدربين الحاليين.` : text);
   }
   return (
     <section className="ca-panel" aria-label="المقيّمون والصلاحيات">

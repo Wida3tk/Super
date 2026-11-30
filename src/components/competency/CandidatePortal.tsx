@@ -4,8 +4,9 @@ import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import LogoutButton from "@/components/LogoutButton";
+import { ChatThread } from "@/components/messages/Chat";
 import {
-  EMPLOYMENT_LABEL, MAX_INTERVIEWS, MAX_VIDEO_MB, TRACK_LABEL, daysLeft, deadlineOf, interviewsUsed, isExpired, readiness,
+  EMPLOYMENT_LABEL, MAX_INTERVIEWS, RESCHEDULE_HOURS, hoursUntil, MAX_VIDEO_MB, TRACK_LABEL, daysLeft, deadlineOf, interviewsUsed, isExpired, readiness,
   requiredDocuments, skillList, type Assessment, type Employment,
 } from "@/lib/competency/model";
 import { UPLOAD_ERRORS, uploadCompetencyFile } from "@/lib/competency/uploadClient";
@@ -20,7 +21,7 @@ const STEPS = [
 ];
 const SUBMIT_ERRORS: Record<string, string> = { NOT_READY: "بقيت خانات لم تُرفع بعد.", LOCKED: "أُرسلت المتطلبات بالفعل.", INVALID_INPUT: "أكمل كل الحقول، والاسم الإنجليزي بحروف إنجليزية كما في الجواز.", EXPIRED: UPLOAD_ERRORS.EXPIRED };
 
-export default function CandidatePortal({ locale, assessment: a, evaluatorName, today }: { locale: string; assessment: Assessment; evaluatorName: string; today: string }) {
+export default function CandidatePortal({ locale, assessment: a, evaluatorName, slots = [], today }: { locale: string; assessment: Assessment; evaluatorName: string; slots?: { id: string; at: string }[]; today: string }) {
   const router = useRouter();
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -99,14 +100,8 @@ export default function CandidatePortal({ locale, assessment: a, evaluatorName, 
 
         {a.stage === "fix" && !expired && <section className="cp-card is-warn"><h2>لديك ملاحظات على {ready.pending.length} من المهارات</h2><p>أعد رفع هذه المهارات فقط ثم اضغط «إرسال للمراجعة». باقي المهارات مقبولة ولا تحتاج شيئًا.</p></section>}
         {a.stage === "review" && <section className="cp-card"><h2>متطلباتك عند المقيّم</h2><p>أُرسلت للمراجعة. المراجعة خلال 5 أيام عمل، ويصلك بريد بالنتيجة.</p></section>}
-        {a.stage === "interview" && (
-          <section className="cp-card">
-            <h2>المقابلة المباشرة (30 دقيقة)</h2>
-            {a.nextInterview
-              ? <p>موعدك: <b>{a.nextInterview.at.replace("T", " الساعة ")}</b> (بتوقيت السعودية) · المحاولة {interviewsUsed(a) + 1} من {MAX_INTERVIEWS}.{a.nextInterview.link && <> <a href={a.nextInterview.link} target="_blank" rel="noreferrer">رابط الاجتماع</a></>}</p>
-              : <p>اعتُمدت متطلباتك. سيحدد المقيّم الموعد ويصلك بالبريد. المقابلة أسئلة شفهية حول مهام فني تحليل السلوك.</p>}
-            {lastInterview && lastInterview.result !== "pass" && <p className="cp-note">نتيجة المقابلة السابقة: {lastInterview.result === "absent" ? "لم تُعقد لعدم الحضور" : "لم تجتز"}{lastInterview.comments ? ` · ملاحظات المقيّم: ${lastInterview.comments}` : ""}</p>}
-          </section>
+        {a.stage === "interview" && !expired && (
+          <Booking a={a} slots={slots} onDone={(text) => { setMsg({ ok: true, text }); router.refresh(); }} onError={(text) => setMsg({ ok: false, text })} />
         )}
         {["sign", "clinical"].includes(a.stage) && <section className="cp-card is-ok"><h2>مبروك، اجتزت المقابلة</h2><p>نموذج التحقق من العمل الميداني (15 ساعة) قيد التوقيع من المقيّم ثم المشرف الإكلينيكي. يصلك بريد عند اكتماله.</p></section>}
         {a.stage === "done" && (
@@ -173,8 +168,71 @@ export default function CandidatePortal({ locale, assessment: a, evaluatorName, 
             )}
           </>
         )}
+        {a.evaluatorId && !["withdrawn"].includes(a.stage) && (
+          <section className="cp-card" id="chat" aria-label="المحادثة مع المقيّم">
+            <h2>المحادثة مع المقيّم</h2>
+            <p>للاستفسارات وتنسيق المقابلة. يصل المقيّم بريد برسالتك.</p>
+            <div className="cp-chat"><ChatThread as="candidate" id={`ce__${a.id}`} title={evaluatorName || "المقيّم"} subtitle="مقيّمك" compact /></div>
+          </section>
+        )}
       </main>
     </div>
+  );
+}
+
+const BOOK_ERRORS: Record<string, string> = {
+  TAKEN: "حُجز هذا الموعد للتو. اختر موعدًا آخر.",
+  TOO_SOON: "الموعد قريب جدًا. اختر موعدًا بعد ساعتين على الأقل.",
+  TOO_LATE_TO_MOVE: `لا يمكن تغيير الموعد قبل أقل من ${RESCHEDULE_HOURS} ساعة منه. تواصل مع المقيّم من المحادثة.`,
+  NO_ATTEMPTS: "انتهت محاولات المقابلة.",
+  NOT_FOUND: "لم يعد هذا الموعد متاحًا. حدّث الصفحة.",
+};
+const dayName = (at: string) => new Intl.DateTimeFormat("ar-u-ca-gregory-nu-latn", { weekday: "long", day: "numeric", month: "long", timeZone: "UTC" }).format(new Date(`${at.slice(0, 10)}T00:00:00Z`));
+
+function Booking({ a, slots, onDone, onError }: { a: Assessment; slots: { id: string; at: string }[]; onDone: (t: string) => void; onError: (t: string) => void }) {
+  const [busy, setBusy] = useState<string | null>(null);
+  const booked = a.nextInterview;
+  const canMove = !booked || hoursUntil(booked.at) >= RESCHEDULE_HOURS;
+  const [changing, setChanging] = useState(false);
+  const days = slots.reduce<Record<string, { id: string; at: string }[]>>((acc, s) => { (acc[s.at.slice(0, 10)] ||= []).push(s); return acc; }, {});
+  const lastInterview = (a.interviews || []).at(-1);
+  async function book(id: string, at: string) {
+    if (!window.confirm(`حجز المقابلة يوم ${dayName(at)} الساعة ${at.slice(11)}؟`)) return;
+    setBusy(id);
+    const res = await fetch("/api/competency", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "book", slotId: id }) });
+    const data = await res.json().catch(() => ({}));
+    setBusy(null);
+    if (!res.ok) return onError(BOOK_ERRORS[data.error] || "تعذّر الحجز. حاول مجددًا.");
+    setChanging(false);
+    onDone(`حُجزت مقابلتك يوم ${dayName(at)} الساعة ${at.slice(11)}، ووصل المقيّم إشعار.`);
+  }
+  return (
+    <section className="cp-card" aria-label="المقابلة">
+      <h2>المقابلة المباشرة (30 دقيقة) · المحاولة {interviewsUsed(a) + 1} من {MAX_INTERVIEWS}</h2>
+      {lastInterview && lastInterview.result !== "pass" && <p className="cp-note">نتيجة المقابلة السابقة: {lastInterview.result === "absent" ? "لم تُعقد لعدم الحضور" : "لم تجتز"}{lastInterview.comments ? ` · ملاحظات المقيّم: ${lastInterview.comments}` : ""}</p>}
+      {booked && !changing ? (
+        <>
+          <p>موعدك: <b>{dayName(booked.at)} الساعة {booked.at.slice(11)}</b> (بتوقيت السعودية).{booked.link && <> <a href={booked.link} target="_blank" rel="noreferrer">رابط الاجتماع</a></>}</p>
+          {canMove && slots.length > 0 && <button type="button" className="cp-btn" style={{ background: "#fff", color: "#9d174d", border: "1px solid #f9a8d4" }} onClick={() => setChanging(true)}>تغيير الموعد</button>}
+          {!canMove && <p style={{ fontSize: 12.5 }}>لتغيير الموعد الآن تواصل مع المقيّم من المحادثة.</p>}
+        </>
+      ) : slots.length === 0 ? (
+        <p>لا توجد مواعيد متاحة الآن. سيضيف المقيّم مواعيده أو يحدد الموعد معك، ويصلك بالبريد. يمكنك مراسلته من المحادثة أدناه.</p>
+      ) : (
+        <>
+          <p>اختر موعدًا من مواعيد مقيّمك (بتوقيت السعودية). {booked ? "سيُلغى موعدك الحالي ويُتاح لغيرك." : ""}</p>
+          <div className="cp-slots">
+            {Object.entries(days).map(([day, list]) => (
+              <div key={day} className="cp-slot-day">
+                <b>{dayName(list[0].at)}</b>
+                <div>{list.map((s) => <button key={s.id} type="button" disabled={!!busy} onClick={() => book(s.id, s.at)}>{busy === s.id ? "…" : s.at.slice(11)}</button>)}</div>
+              </div>
+            ))}
+          </div>
+          {booked && <button type="button" className="cp-btn" style={{ background: "#fff", color: "#3c4a63", border: "1px solid #e6ebf2" }} onClick={() => setChanging(false)}>إبقاء موعدي الحالي</button>}
+        </>
+      )}
+    </section>
   );
 }
 

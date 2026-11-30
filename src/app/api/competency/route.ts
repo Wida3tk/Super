@@ -4,7 +4,7 @@ export const maxDuration = 60;
 import { NextRequest, NextResponse } from "next/server";
 import { FieldPath } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
-import { isExpired, MAX_VIDEO_MB, readiness, requiredDocuments, skillList, skillReady, type Assessment, type Employment, type SkillState } from "@/lib/competency/model";
+import { hoursUntil, interviewsUsed, isExpired, MAX_INTERVIEWS, MAX_VIDEO_MB, RESCHEDULE_HOURS, readiness, requiredDocuments, skillList, skillReady, type Assessment, type Employment, type SkillState } from "@/lib/competency/model";
 import { col, currentCandidateAssessment, log, notify, supervisorById } from "@/lib/competency/server";
 import { deleteFile, driveClient, ensureCandidateFolder, startUpload, verifyUpload } from "@/lib/competency/drive";
 
@@ -107,6 +107,37 @@ export async function POST(req: NextRequest) {
     }
     if (previous && previous !== entry.fileId) await deleteFile(drive, previous).catch(() => undefined);
     return NextResponse.json({ success: true, file: entry });
+  }
+
+  // Booking one of the evaluator's interview slots. Moving it is allowed up to 24 hours before.
+  if (body.action === "book") {
+    if (a.stage !== "interview") return NextResponse.json({ error: "WRONG_STAGE" }, { status: 409 });
+    if (interviewsUsed(a) >= MAX_INTERVIEWS) return NextResponse.json({ error: "NO_ATTEMPTS" }, { status: 409 });
+    const slotRef = adminDb.collection("competencySlots").doc(clean(body.slotId, 100));
+    const evaluator = await supervisorById(a.evaluatorId);
+    const result = await adminDb.runTransaction(async (tx) => {
+      const [slotSnap, fresh] = await Promise.all([tx.get(slotRef), tx.get(ref)]);
+      const slot = slotSnap.data();
+      const current = (fresh.data() as Assessment).nextInterview;
+      if (!slot || slot.supervisorId !== a.evaluatorId) return "NOT_FOUND";
+      if (slot.bookedBy && slot.bookedBy !== a.id) return "TAKEN";
+      if (hoursUntil(String(slot.at)) < 2) return "TOO_SOON";
+      if (current?.at && hoursUntil(current.at) < RESCHEDULE_HOURS) return "TOO_LATE_TO_MOVE";
+      const previous = current?.slotId && current.slotId !== slotRef.id ? adminDb.collection("competencySlots").doc(current.slotId) : null;
+      if (previous) tx.update(previous, { bookedBy: null, updatedAt: now });
+      tx.update(slotRef, { bookedBy: a.id, bookedAt: now });
+      tx.update(ref, { nextInterview: { at: slot.at, link: evaluator?.competencyMeetLink || null, slotId: slotRef.id }, updatedAt: now });
+      return current?.at ? `MOVED:${slot.at}` : `BOOKED:${slot.at}`;
+    });
+    if (!result.includes(":")) return NextResponse.json({ error: result }, { status: 409 });
+    const [kind, at] = [result.split(":")[0], result.slice(result.indexOf(":") + 1)];
+    await log(a.id, kind === "MOVED" ? "interview_moved" : "interview_booked", a.email, { at });
+    if (evaluator) await notify({
+      to: evaluator.email, subject: `${kind === "MOVED" ? "تغيير موعد" : "حجز"} مقابلة تقييم الكفاءة: ${a.name}`, greeting: `مرحباً ${evaluator.name}`,
+      lines: [`${kind === "MOVED" ? "غيّر" : "حجز"} ${a.name} موعد المقابلة: ${at.replace("T", " الساعة ")} (بتوقيت السعودية).`],
+      action: { label: "فتح تقييمات الكفاءة", path: `/ar/supervisor-dashboard?section=competency&assessment=${a.id}` },
+    });
+    return NextResponse.json({ success: true, at });
   }
 
   if (body.action === "submit") {
