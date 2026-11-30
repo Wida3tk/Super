@@ -51,8 +51,8 @@ export async function POST(req: NextRequest) {
     await log(a.id, result.stage === "fix" ? "returned" : "approved", actor.email, { round: a.round });
     const returned = Object.values(result.skills).filter((s) => s.status === "fix").length;
     await notify(result.stage === "fix"
-      ? { to: a.email, subject: "ملاحظات على متطلبات تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: [`راجع مقيّمك المتطلبات، وعنده ملاحظات على ${returned} من المهارات. أعد رفعها فقط ثم أرسلها للمراجعة.`], action: { label: "عرض الملاحظات", path: candidatePath } }
-      : { to: a.email, subject: "اعتُمدت متطلبات تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: ["اعتمد مقيّمك كل المتطلبات. الخطوة التالية مقابلة مباشرة مدتها 30 دقيقة، وسيصلك موعدها."], action: { label: "فتح صفحتي", path: candidatePath } });
+      ? { to: a.email, subject: "ملاحظات على متطلبات تقييم الكفاءة", greeting: `مرحبًا ${a.name}`, lines: [`تمت مراجعة المتطلبات، وتوجد ملاحظات على ${returned} من المهارات.`, "المطلوب إعادة رفع هذه المهارات فقط، ثم إرسالها للمراجعة. المهارات المقبولة لا تحتاج شيئًا."], action: { label: "عرض الملاحظات", path: candidatePath } }
+      : { to: a.email, subject: "اعتماد متطلبات تقييم الكفاءة", greeting: `مرحبًا ${a.name}`, lines: ["اعتُمدت جميع المتطلبات.", "الخطوة التالية مقابلة مباشرة مدتها 30 دقيقة، ويمكن حجز الموعد من صفحة الخدمة."], action: { label: "حجز موعد المقابلة", path: candidatePath } });
     return NextResponse.json({ success: true, stage: result.stage });
   }
 
@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
     if (event) await ref.update({ "nextInterview.calendarEventId": event.eventId, ...(!meetLink && event.meetLink ? { "nextInterview.link": event.meetLink } : {}) });
     await log(a.id, "scheduled", actor.email, { at });
     const [d, t] = at.split("T");
-    await notify({ to: a.email, subject: "موعد مقابلة تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: [`موعد مقابلتك: ${d} الساعة ${t} (بتوقيت السعودية)، ومدتها 30 دقيقة.`, `هذه المحاولة ${interviewsUsed(a) + 1} من ${MAX_INTERVIEWS}.`, ...(meetLink || event?.meetLink ? [`رابط الاجتماع: ${meetLink || event?.meetLink}`] : [])], action: { label: "فتح صفحتي", path: candidatePath } });
+    await notify({ to: a.email, subject: "موعد مقابلة تقييم الكفاءة", greeting: `مرحبًا ${a.name}`, lines: [`موعد المقابلة: ${d} الساعة ${t} بتوقيت السعودية، ومدتها 30 دقيقة.`, `المحاولة ${interviewsUsed(a) + 1} من ${MAX_INTERVIEWS}.`, ...(meetLink || event?.meetLink ? [`رابط الاجتماع: ${meetLink || event?.meetLink}`] : [])], action: { label: "فتح صفحة الخدمة", path: candidatePath } });
     return NextResponse.json({ success: true });
   }
 
@@ -98,10 +98,10 @@ export async function POST(req: NextRequest) {
     await log(a.id, `interview_${result}`, actor.email, { attempt: interviewsUsed(a) + 1 });
     const left = MAX_INTERVIEWS - interviewsUsed(a) - 1;
     await notify(result === "pass"
-      ? { to: a.email, subject: "اجتزت مقابلة تقييم الكفاءة", greeting: `مبروك ${a.name}`, lines: ["اجتزت المقابلة. بعد توقيع المقيّم والمشرف الإكلينيكي على نموذج الـ 15 ساعة يصلك النموذج الموقّع."], action: { label: "فتح صفحتي", path: candidatePath } }
+      ? { to: a.email, subject: "اجتياز مقابلة تقييم الكفاءة", greeting: `مبارك ${a.name}`, lines: ["تم اجتياز المقابلة بنجاح.", "يصل نموذج الـ 15 ساعة الموقّع بعد اكتمال التوقيع."], action: { label: "فتح صفحة الخدمة", path: candidatePath } }
       : next.stage === "failed"
-        ? { to: a.email, subject: "نتيجة مقابلة تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: ["انتهت محاولات المقابلة الثلاث. للاستمرار يمكنك تجديد الاشتراك، وتواصل معنا لترتيب ذلك."] }
-        : { to: a.email, subject: "نتيجة مقابلة تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: [result === "absent" ? "لم تُعقد المقابلة لعدم الحضور، واحتُسبت محاولة." : "لم تجتز المقابلة هذه المرة. راجع ملاحظات المقيّم في صفحتك.", `بقي لك ${left} من ${MAX_INTERVIEWS} محاولات، وسيصلك موعد المقابلة التالية.`], action: { label: "فتح صفحتي", path: candidatePath } });
+        ? { to: a.email, subject: "نتيجة مقابلة تقييم الكفاءة", greeting: `مرحبًا ${a.name}`, lines: ["انتهت محاولات المقابلة الثلاث.", "للاستمرار يلزم تجديد الاشتراك، ويمكن التواصل مع سلوكيرا للترتيب."] }
+        : { to: a.email, subject: "نتيجة مقابلة تقييم الكفاءة", greeting: `مرحبًا ${a.name}`, lines: [result === "absent" ? "لم تُعقد المقابلة لعدم الحضور، واحتُسبت محاولة." : "لم يتم اجتياز المقابلة هذه المرة، وملاحظات المقيّم في صفحة الخدمة.", `المتبقي: ${left} من ${MAX_INTERVIEWS} محاولات، ويمكن حجز موعد جديد من صفحة الخدمة.`], action: { label: "فتح صفحة الخدمة", path: candidatePath } });
     return NextResponse.json({ success: true, stage: next.stage });
   }
 
@@ -133,7 +133,7 @@ export async function POST(req: NextRequest) {
     await ref.update({ stage: "done", completedAt: now, "verification.clinical": sig, updatedAt: now });
     await adminDb.collection("supervisors").doc(actor.id).update({ nameEn: sig.name });
     await log(a.id, "clinical_signed", actor.email);
-    await notify({ to: a.email, subject: "نموذج الـ 15 ساعة الموقّع جاهز", greeting: `مبروك ${a.name}`, lines: ["اكتمل تقييم الكفاءة، ونموذج التحقق من العمل الميداني (15 ساعة) موقّع من المقيّم والمشرف الإكلينيكي.", "حمّله من صفحتك وأرفقه بطلبك في QABA، واحتفظ بنسخة 7 سنوات."], action: { label: "تحميل النموذج", path: `/ar/competency/form/${a.id}` } });
+    await notify({ to: a.email, subject: "نموذج الـ 15 ساعة جاهز", greeting: `مبارك ${a.name}`, lines: ["اكتمل تقييم الكفاءة، ونموذج التحقق من العمل الميداني (15 ساعة) موقّع وجاهز.", "يُحمّل النموذج من صفحة الخدمة ويُرفق بطلب QABA، مع الاحتفاظ بنسخة منه لمدة 7 سنوات."], action: { label: "فتح النموذج", path: `/ar/competency/form/${a.id}` } });
     return NextResponse.json({ success: true });
   }
 

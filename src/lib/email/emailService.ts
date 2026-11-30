@@ -74,7 +74,7 @@ function baseTemplate(content: string, dir: "rtl" | "ltr" = "rtl") {
   body{margin:0;padding:0;background:#F8FAFC;font-family:Arial,Helvetica,sans-serif;}
   .wrap{max-width:600px;margin:32px auto;background:#fff;border-radius:16px;overflow:hidden;box-shadow:0 4px 24px rgba(0,0,0,0.08);}
   .header{background:linear-gradient(135deg,${PRIMARY},${DEEP});padding:28px 36px;text-align:center;}
-  .logo{font-size:28px;font-weight:900;color:${PRIMARY};letter-spacing:-1px;}
+  .logo{font-size:28px;font-weight:900;color:#ffffff;letter-spacing:-1px;}
   .logo-en{font-size:12px;color:#55D7FF;letter-spacing:0.15em;opacity:.8;margin-top:2px;}
   .body{padding:32px 36px;}
   .footer{background:#F8FAFC;padding:20px 36px;text-align:center;border-top:1px solid #EEF2F7;}
@@ -289,13 +289,18 @@ export async function sendLoggingReminderEmail(data: {
 }
 
 /** Competency assessment (تقييم الكفاءة): one email shape for every step. */
-export async function sendCompetencyEmail(data: { to: string; subject: string; greeting: string; lines: string[]; action?: { label: string; path?: string; url?: string } }): Promise<void> {
+type CompetencyEmail = { to: string; subject: string; greeting: string; lines: string[]; action?: { label: string; path?: string; url?: string } };
+
+export function renderCompetencyEmail(data: CompetencyEmail) {
   const body = data.lines.map((line) => `<p>${escapeHtml(line)}</p>`).join("");
   const href = data.action ? data.action.url || `${APP_URL}${data.action.path || ""}` : "";
-  const html = baseTemplate(`
+  return baseTemplate(`
     <h2>${escapeHtml(data.greeting)}</h2>
     ${body}
     ${data.action ? `<div style="text-align:center;margin:24px 0;"><a href="${href}" class="btn">${escapeHtml(data.action.label)}</a></div>` : ""}
   `);
-  await sendEmail(data.to, data.subject, html);
+}
+
+export async function sendCompetencyEmail(data: CompetencyEmail): Promise<void> {
+  await sendEmail(data.to, data.subject, renderCompetencyEmail(data));
 }
