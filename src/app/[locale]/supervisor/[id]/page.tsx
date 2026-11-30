@@ -3,6 +3,7 @@ import BookingSection from "@/components/booking/BookingSection";
 import Link from "next/link";
 import { normalizeProviderPhotoUrl } from "@/lib/providerPhoto";
 import { getProviderProfile } from "@/data/providerProfiles";
+import { isEvaluatorOnly } from "@/lib/admin/accountType";
 
 interface Props {
   params: Promise<{ locale: string; id: string }>;
@@ -107,6 +108,8 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
       };
     }
   }
+  // Competency-only evaluators have no public page.
+  if (isEvaluatorOnly(supervisor)) notFound();
   if (canonicalProfileId && id !== canonicalProfileId) {
     redirect(`/${locale}/supervisor/${canonicalProfileId}${query.type ? `?type=${encodeURIComponent(query.type)}` : ""}`);
   }

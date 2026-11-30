@@ -11,9 +11,11 @@ export async function POST(request: NextRequest) {
 
     const { name, email, password, bio, accountType, publicProfileId } =
       await request.json();
-    const cleanBio = String(bio || "").trim();
-    const cleanProfileId = String(publicProfileId || "").trim();
-    if (!name || !email || !password || !cleanBio) {
+    const type = accountType === "consultant" ? "consultant" : accountType === "evaluator" ? "evaluator" : "supervisor";
+    // A competency-only evaluator has no public page, so no bio and no profile link.
+    const cleanBio = type === "evaluator" ? "" : String(bio || "").trim();
+    const cleanProfileId = type === "evaluator" ? "" : String(publicProfileId || "").trim();
+    if (!name || !email || !password || (type !== "evaluator" && !cleanBio)) {
       return NextResponse.json({ error: "MISSING_FIELDS" }, { status: 400 });
     }
     if (cleanProfileId && !getProviderProfile(cleanProfileId)) {
@@ -50,15 +52,16 @@ export async function POST(request: NextRequest) {
         totalSessions: 0,
         ratingAverage: 0,
         createdAt: new Date().toISOString(),
-        accountType: accountType === "consultant" ? "consultant" : "supervisor",
+        accountType: type,
         authUid: userRecord.uid,
-        publicProfileId: cleanProfileId || userRecord.uid,
+        publicProfileId: type === "evaluator" ? null : cleanProfileId || userRecord.uid,
+        ...(type === "evaluator" ? { competencyEvaluator: true } : {}),
         profileCreatedAt: new Date().toISOString(),
         availableSeats: 0,
       });
 
     await adminAuth.setCustomUserClaims(userRecord.uid, {
-      role: accountType === "consultant" ? "consultant" : "supervisor",
+      role: type === "consultant" ? "consultant" : "supervisor",
       supervisorId: userRecord.uid,
     });
 

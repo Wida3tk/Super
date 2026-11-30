@@ -44,7 +44,7 @@ export async function POST(request: NextRequest) {
     if (isActive !== undefined) updateData.isActive = isActive;
     if (accountType !== undefined)
       updateData.accountType =
-        accountType === "consultant" ? "consultant" : "supervisor";
+        accountType === "consultant" ? "consultant" : accountType === "evaluator" ? "evaluator" : "supervisor";
 
     await adminDb.collection("supervisors").doc(id).update(updateData);
 

@@ -42,7 +42,7 @@ export default function EditSupervisorPanel({ supervisors, focus, onClose }: Pro
     credentialExpiresAt: focus?.credentialExpiresAt || "",
     supervisionTrainingCompleted: Boolean(focus?.supervisionTrainingCompleted),
     isActive: focus?.isActive ?? true,
-    accountType: focus?.accountType === "consultant" ? "consultant" : "supervisor",
+    accountType: focus?.accountType === "consultant" || focus?.accountType === "evaluator" ? focus.accountType : "supervisor",
   });
   const [loading, setLoading] = useState(false);
   const [msg, setMsg] = useState("");
@@ -70,7 +70,7 @@ export default function EditSupervisorPanel({ supervisors, focus, onClose }: Pro
       credentialExpiresAt: s.credentialExpiresAt || "",
       supervisionTrainingCompleted: Boolean(s.supervisionTrainingCompleted),
       isActive: s.isActive ?? true,
-      accountType: s.accountType === "consultant" ? "consultant" : "supervisor",
+      accountType: s.accountType === "consultant" || s.accountType === "evaluator" ? s.accountType : "supervisor",
     });
     setMsg("");
     setIsError(false);
@@ -472,6 +472,7 @@ export default function EditSupervisorPanel({ supervisors, focus, onClose }: Pro
                       مشرف — مقابلات أولية وإشراف
                     </option>
                     <option value="consultant">مستشار — استشارات مهنية</option>
+                    <option value="evaluator">مقيّم تقييم الكفاءة فقط — بدون صفحة تعريفية</option>
                   </select>
                 </div>
                 <div className="ep-field">

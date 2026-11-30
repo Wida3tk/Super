@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/serverAuth";
 import { ASSISTANT_ROLE, validAssistantScope, validDocumentId } from "@/lib/auth/assistantPolicy";
+import { offersSupervision } from "@/lib/admin/accountType";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
   if (body.scope === "supervisors") {
     const records = await adminDb.getAll(...body.supervisorIds.map((id: string) => adminDb.collection("supervisors").doc(id)));
-    if (records.some(d => !d.exists || d.data()?.isActive === false || d.data()?.accountType === "consultant")) return NextResponse.json({ error: "INVALID_SCOPE" }, { status: 400 });
+    if (records.some(d => !d.exists || d.data()?.isActive === false || !offersSupervision(d.data()))) return NextResponse.json({ error: "INVALID_SCOPE" }, { status: 400 });
   }
   const [trainees, providers] = await Promise.all([adminDb.collection("trainees").where("email", "==", email).limit(1).get(), adminDb.collection("supervisors").where("email", "==", email).limit(1).get()]);
   if (!trainees.empty || !providers.empty) return NextResponse.json({ error: "EMAIL_EXISTS" }, { status: 409 });
@@ -49,7 +50,7 @@ export async function PATCH(req: NextRequest) {
   if (!(await ref.get()).exists) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
   if (body.scope === "supervisors") {
     const records = await adminDb.getAll(...body.supervisorIds.map((id: string) => adminDb.collection("supervisors").doc(id)));
-    if (records.some(d => !d.exists || d.data()?.isActive === false || d.data()?.accountType === "consultant")) return NextResponse.json({ error: "INVALID_SCOPE" }, { status: 400 });
+    if (records.some(d => !d.exists || d.data()?.isActive === false || !offersSupervision(d.data()))) return NextResponse.json({ error: "INVALID_SCOPE" }, { status: 400 });
   }
   // Gate access in Firestore first, even if the Auth service is temporarily unavailable.
   const batch = adminDb.batch(), now = new Date().toISOString();

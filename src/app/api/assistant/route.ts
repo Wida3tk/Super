@@ -5,6 +5,7 @@ import { getAuthenticatedAssistant } from "@/lib/auth/assistantAuth";
 import { assistantCanAccessSupervisor, assistantCanAccessTrainee, assistantProfile, validDocumentId } from "@/lib/auth/assistantPolicy";
 import { AssistantError, assistantAudit, liveAssistant, scopedTrainee } from "@/lib/auth/assistantOperations";
 import { normalizeIdentityEmail, normalizeIdentityPhone } from "@/lib/identity/normalize";
+import { offersSupervision } from "@/lib/admin/accountType";
 export const dynamic = "force-dynamic";
 const emailValid = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 const clean = (value: unknown, max = 200) => typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -44,7 +45,7 @@ export async function GET(req: NextRequest) {
   ]);
   const records = [...new Map([...assigned.docs.slice(0, 50), ...(created?.docs.slice(0, 50) || [])].map(d => [d.id, d])).values()];
   return NextResponse.json({ trainees: records.filter(d => assistantCanAccessTrainee(user, d.data())).map(d => assistantProfile(d.id, d.data())),
-    supervisors: (Array.isArray(providers) ? providers : providers.docs).filter(d => d.exists && d.data()?.isActive !== false && d.data()?.accountType !== "consultant")
+    supervisors: (Array.isArray(providers) ? providers : providers.docs).filter(d => d.exists && d.data()?.isActive !== false && offersSupervision(d.data()))
       .map(d => ({ id: d.id, name: String(d.data()?.name || ""), email: String(d.data()?.email || "") })),
     after: assigned.docs.length > 50 ? assigned.docs[49].id : null,
     createdAfter: created && created.docs.length > 50 ? created.docs[49].id : null,

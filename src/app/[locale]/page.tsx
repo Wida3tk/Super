@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { normalizeProviderPhotoUrl } from "@/lib/providerPhoto";
 import { providerProfiles } from "@/data/providerProfiles";
+import { isPublicProvider } from "@/lib/admin/accountType";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,7 @@ export default async function HomePage({ params }: HomePageProps) {
     });
     supervisors = supervisorsSnap.docs
       .map((doc) => ({ id: doc.id, ...doc.data() }))
-      .filter((s: any) => s.isActive === true);
+      .filter((s: any) => s.isActive === true && isPublicProvider(s));
     supervisors = await Promise.all(
       supervisors.map(async (provider: any) => {
         if (!provider.photoPath)

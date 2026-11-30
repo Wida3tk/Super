@@ -9,6 +9,7 @@ import { directoryState } from "@/lib/lifecycle/directory";
 import UiIcon from "@/components/ui/UiIcon";
 import type { TraineeStanding } from "@/lib/admin/supervisorRoster";
 import "@/styles/admin-trainees.css";
+import { offersSupervision } from "@/lib/admin/accountType";
 
 type View = "manage" | "add" | "import";
 
@@ -224,7 +225,7 @@ export default function TraineeManagementWorkspace({
                 {supervisors
                   .filter(
                     (s) =>
-                      s.isActive !== false && s.accountType !== "consultant",
+                      s.isActive !== false && offersSupervision(s),
                   )
                   .map((s) => (
                     <option key={s.id} value={s.id}>
