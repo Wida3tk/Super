@@ -35,7 +35,7 @@ async function sendEmail(
       "Content-Type": "application/json",
     },
     body: JSON.stringify({
-      from: `${process.env.EMAIL_FROM_NAME || "سلوكيرا"} <${process.env.EMAIL_FROM_ADDRESS || "noreply@sulukera.com"}>`,
+      from: `${process.env.EMAIL_FROM_NAME || "واجهة الإشراف الموحدة | سلوكيرا"} <${process.env.EMAIL_FROM_ADDRESS || "noreply@sulukera.com"}>`,
       to,
       subject,
       html,
@@ -58,12 +58,12 @@ export async function sendTraineeInvitationEmail(data: {
 }): Promise<void> {
   const html = baseTemplate(`
     <h2>مرحبًا ${data.name}</h2>
-    <p>تم إنشاء حسابك في منصة سلوكيرا وإسنادك إلى المشرف <strong>${data.supervisorName}</strong>.</p>
+    <p>تم إنشاء حسابك في واجهة الإشراف الموحدة | سلوكيرا وإسنادك إلى المشرف <strong>${data.supervisorName}</strong>.</p>
     <p>اضغط الزر التالي لإنشاء كلمة المرور والدخول إلى لوحة تسجيل الساعات:</p>
     <div style="text-align:center;margin:24px 0"><a href="${data.resetLink}" class="btn">إنشاء كلمة المرور</a></div>
     <p style="font-size:12px;color:#94A3B8">هذا الرابط مخصص لك، فلا تشاركه مع أي شخص.</p>
   `);
-  await sendEmail(data.email, "إنشاء حساب المتدرب في منصة سلوكيرا", html);
+  await sendEmail(data.email, "إنشاء حساب المتدرب في واجهة الإشراف الموحدة | سلوكيرا", html);
 }
 
 // ─── Template base ───────────────────────────────────────────────
@@ -98,10 +98,10 @@ function baseTemplate(content: string, dir: "rtl" | "ltr" = "rtl") {
 <body><div class="wrap">
   <div class="header">
     <div class="logo">سلوكيرا</div>
-    <div class="logo-en">SULUKERA</div>
+    <div class="logo-en">واجهة الإشراف الموحدة</div>
   </div>
   <div class="body">${content}</div>
-  <div class="footer"><p>منصة الإشراف الأكاديمي · سلوكيرا © ${new Date().getFullYear()}</p></div>
+  <div class="footer"><p>واجهة الإشراف الموحدة | سلوكيرا © ${new Date().getFullYear()}</p></div>
 </div></body></html>`;
 }
 
@@ -147,7 +147,7 @@ export async function sendBookingConfirmationEmail(
     </div>
 
     <p style="font-size:12px;color:#94A3B8;margin-top:20px;">
-      يمكنك متابعة جميع مواعيدك من <a href="${manageUrl}" style="color:${PRIMARY};">حسابك في الواجهة الموحّدة للإشراف</a>.
+      يمكنك متابعة جميع مواعيدك من <a href="${manageUrl}" style="color:${PRIMARY};">حسابك في واجهة الإشراف الموحدة</a>.
     </p>
   `);
 

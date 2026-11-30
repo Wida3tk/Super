@@ -161,7 +161,7 @@ export default async function BookingSuccessPage({
         </div>
 
         <div className="footer-note">
-          منصة الإشراف الأكاديمي ·{" "}
+          واجهة الإشراف الموحدة |{" "}
           <a href="https://sulukera.com" target="_blank">
             سلوكيرا
           </a>

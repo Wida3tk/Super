@@ -170,7 +170,7 @@ export default function CMSPage() {
                   </div>
                   <div className="field">
                     <label className="field-label">وصف الموقع (للـ SEO)</label>
-                    <textarea className="field-textarea" value={settings.heroTagline||''} onChange={e=>set('heroTagline',e.target.value)} placeholder="منصة الإشراف الأكاديمي" />
+                    <textarea className="field-textarea" value={settings.heroTagline||''} onChange={e=>set('heroTagline',e.target.value)} placeholder="واجهة الإشراف الموحدة" />
                   </div>
                 </div>
               </>
@@ -294,7 +294,7 @@ export default function CMSPage() {
                   <div className="fields-card-title">📝 نصوص الفوتر</div>
                   <div className="field">
                     <label className="field-label">نص الفوتر</label>
-                    <input className="field-input" value={settings.footerText||''} onChange={e=>set('footerText',e.target.value)} placeholder="منصة الإشراف الأكاديمي" />
+                    <input className="field-input" value={settings.footerText||''} onChange={e=>set('footerText',e.target.value)} placeholder="واجهة الإشراف الموحدة" />
                   </div>
                 </div>
               </>

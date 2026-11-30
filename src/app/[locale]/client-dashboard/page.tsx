@@ -53,7 +53,7 @@ export default async function ClientDashboard({
             textDecoration: "none",
           }}
         >
-          الواجهة الموحّدة للإشراف
+          واجهة الإشراف الموحدة
         </Link>
         <LogoutButton locale={locale} />
       </header>

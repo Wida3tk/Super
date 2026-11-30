@@ -508,7 +508,7 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
         </div>
 
         <div className="footer">
-          منصة الإشراف الأكاديمي ·{" "}
+          واجهة الإشراف الموحدة |{" "}
           <a href="https://sulukera.com" target="_blank">
             سلوكيرا
           </a>{" "}

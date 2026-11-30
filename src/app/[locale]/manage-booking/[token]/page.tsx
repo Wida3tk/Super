@@ -137,7 +137,7 @@ export default async function ManageBookingPage({ params }: Props) {
         )}
 
         <div className="footer-note">
-          منصة الإشراف الأكاديمي · <a href="https://sulukera.com" target="_blank">سلوكيرا</a>
+          واجهة الإشراف الموحدة | <a href="https://sulukera.com" target="_blank">سلوكيرا</a>
         </div>
       </div>
     </>

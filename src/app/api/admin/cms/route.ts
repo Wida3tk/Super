@@ -10,14 +10,14 @@ export async function GET() {
       siteNameEn: 'Sulukera',
       heroTitle: 'احجز جلستك مع مشرفك الأكاديمي في دقيقتين',
       heroSubtitle: 'سلوكيرا منصة متخصصة في تطبيق علم تحليل السلوك التطبيقي (ABA)، نربطك بأفضل المشرفين الأكاديميين المعتمدين لدعم مسيرتك المهنية.',
-      heroTagline: 'منصة الإشراف الأكاديمي',
+      heroTagline: 'واجهة الإشراف الموحدة',
       stat1Value: '+3', stat1Label: 'مشرف متخصص',
       stat2Value: '١٠٠٪', stat2Label: 'جلسات أونلاين',
       stat3Value: '٢ دق', stat3Label: 'وقت الحجز',
       primaryColor: '#0D40FC',
       deepColor: '#001442',
       neonColor: '#55D7FF',
-      footerText: 'منصة الإشراف الأكاديمي',
+      footerText: 'واجهة الإشراف الموحدة',
       sessionDuration: '30',
     };
     return NextResponse.json({ settings: snap.exists ? { ...defaults, ...snap.data() } : defaults });

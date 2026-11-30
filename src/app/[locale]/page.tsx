@@ -497,7 +497,7 @@ export default async function HomePage({ params }: HomePageProps) {
         <section
           className="services"
           id="services"
-          aria-label="خدمات الواجهة الموحدة"
+          aria-label="خدمات واجهة الإشراف الموحدة"
         >
           <div className="services-grid">
             <article className="service-card">

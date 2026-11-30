@@ -33,7 +33,7 @@ export default function TraineeWelcome({ traineeId, name, active = false, onOpen
         <span className="welcome-sprout" aria-hidden="true">🌱</span>
         <span className="welcome-eyebrow">بداية واضحة، وتقدّم يستحق التوثيق</span>
         <h2 id="trainee-welcome-title">أهلًا بك، {name || "في سلوكيرا"}</h2>
-        <p>في الواجهة الموحّدة للإشراف — سلوكيرا</p>
+        <p>في واجهة الإشراف الموحدة | سلوكيرا</p>
       </div>
       <div className="welcome-content">
         <p className="welcome-intro">هنا تبدأ رحلتك بخطوات واضحة، ويجتمع كل ما تحتاجه لمتابعة إشرافك في مكان واحد.</p>

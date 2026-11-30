@@ -225,7 +225,7 @@ export default function LoginPage() {
       <div className="page" dir="rtl">
         <div className="page-left">
           <img className="brand-logo" src="/logo.svg" alt="سلوكيرا" />
-          <div className="brand-tagline">الواجهة الموحّدة للإشراف</div>
+          <div className="brand-tagline">واجهة الإشراف الموحدة</div>
           <div className="brand-sub">
             مساحة واحدة للمتدرب والمشرف لإدارة الساعات والجلسات ومتابعة رحلة الإشراف
           </div>
@@ -265,7 +265,7 @@ export default function LoginPage() {
             )}
             <p className="portal-hint">
               {portal === "admin"
-                ? "هذه الصفحة مخصصة لإدارة منصة سلوكيرا."
+                ? "هذه الصفحة مخصصة لإدارة واجهة الإشراف الموحدة | سلوكيرا."
                 : portal === "assistant" ? "متابعة الملفات ضمن النطاق المحدد، دون صلاحية اعتماد الساعات أو تعديلها."
                 : portal === "trainee"
                   ? "لمتابعة الساعات والخطة الإشرافية والمواعيد."
@@ -326,7 +326,7 @@ export default function LoginPage() {
             </form>
 
             <div className="login-footer">
-              الواجهة الموحّدة للإشراف ·{" "}
+              واجهة الإشراف الموحدة |{" "}
               <a href="https://sulukera.com" target="_blank">
                 سلوكيرا
               </a>
