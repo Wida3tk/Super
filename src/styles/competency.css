@@ -182,14 +182,14 @@
 .cp-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .cp-bar img { height: 30px; filter: brightness(0) invert(1); }
 .cp-top h1 { margin: 0; font-size: 22px; }
-.cp-top p { margin: 2px 0 0; font-size: 13px; color: #fce7f3; }
+.cp-top p { margin: 2px 0 0; font-size: 13px; color: #c9d5f5; }
 .cp-steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; }
-.cp-steps li { display: grid; gap: 5px; font-size: 11.5px; color: #fbcfe8; }
+.cp-steps li { display: grid; gap: 5px; font-size: 11.5px; color: #9fb3e6; }
 .cp-steps li i { height: 5px; border-radius: 99px; background: rgba(255,255,255,.25); }
 .cp-steps li.is-done { color: #fff; }
 .cp-steps li.is-done i { background: #fff; }
 .cp-steps li.is-now { color: #fff; font-weight: 700; }
-.cp-steps li.is-now i { background: #f9a8d4; }
+.cp-steps li.is-now i { background: #55d7ff; }
 .cp-main { max-width: 860px; margin: 0 auto; padding: 16px; display: grid; gap: 14px; }
 .cp-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
 .cp-stats > div { padding: 12px 14px; border-radius: 14px; background: #fff; border: 1px solid var(--sk-line, #e6ebf2); display: grid; gap: 2px; }
@@ -256,3 +256,7 @@
 .ca-drive code { padding: 1px 6px; border-radius: 6px; background: #fff; font-size: 12.5px; overflow-wrap: anywhere; }
 /* Card paragraph styles must not reach the chat bubbles (white text on the sender's own messages). */
 .cp-card .chat-thread p, .cw-card .chat-thread p { color: inherit; margin: 0; font-size: 14px; line-height: 1.7; }
+
+/* The candidate page wears Sulukera's own colours (blue and navy), not the admin section's pink. */
+.cp { --ca: #0d40fc; --ca-deep: #001442; --ca-soft: #eef3ff; --ca-line: #c7d6ff; }
+.cp .cp-btn.is-outline { background: #fff; color: var(--ca); border: 1px solid var(--ca-line); }
