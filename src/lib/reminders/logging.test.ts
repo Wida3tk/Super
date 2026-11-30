@@ -34,7 +34,8 @@ it("finds the last day of the month, including February", () => {
   expect(lastDayOfMonth("2028-02-03")).toBe("2028-02-29");
 });
 
-it("stays off until 1 December 2026", () => {
+it("is switched off, before and after the planned start", () => {
   expect(remindersActive("2026-11-30")).toBe(false);
-  expect(remindersActive("2026-12-01")).toBe(true);
+  expect(remindersActive("2026-12-01")).toBe(false);
+  expect(remindersActive("2027-06-01")).toBe(false);
 });

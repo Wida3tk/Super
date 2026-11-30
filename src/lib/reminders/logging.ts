@@ -17,11 +17,13 @@ export interface ReminderAction { kind: ReminderKind; toSupervisor: boolean; key
 export const MONTH_MIN = 20;
 
 /**
- * Reminders start on 1 December 2026: until then the administration is still
- * adding trainees and clearing graduates (program owner, 2026-11-17).
+ * Logging reminders are switched off (program owner, 2026-11-30: «لا تسوي
+ * التذكير»). The rules below stay ready; turning them on is setting
+ * REMINDERS_ENABLED to true and choosing a start date.
  */
+export const REMINDERS_ENABLED = false;
 export const REMINDERS_START = "2026-12-01";
-export const remindersActive = (today: string) => today >= REMINDERS_START;
+export const remindersActive = (today: string) => REMINDERS_ENABLED && today >= REMINDERS_START;
 
 export function lastDayOfMonth(today: string) {
   const [y, m] = today.split("-").map(Number);
