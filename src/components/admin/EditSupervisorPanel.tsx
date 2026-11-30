@@ -498,7 +498,9 @@ export default function EditSupervisorPanel({ supervisors, focus, onClose }: Pro
                     }
                   >
                     <option value="QBA">QBA</option>
+                    <option value="QASP-S">QASP-S</option>
                     <option value="BCBA">BCBA / BCBA-D</option>
+                    <option value="BCaBA">BCaBA</option>
                     <option value="LBA">LBA</option>
                     <option value="LP">Licensed Psychologist</option>
                   </select>

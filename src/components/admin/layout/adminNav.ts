@@ -35,6 +35,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     tabs: [
       { path: "/trainees", label: "قائمة المتدربين" },
       { path: "/onboarding", label: "الانضمام" },
+      { path: "/competency", label: "تقييم الكفاءة" },
       { path: "/trainee-requests", label: "طلبات المتدربين" },
       { path: "/assignment", label: "الإسناد والتعاقد" },
       { path: "/accounts", label: "حسابات المسجلين" },

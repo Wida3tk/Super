@@ -1,0 +1,134 @@
+export const runtime = "nodejs";
+
+import { NextRequest, NextResponse } from "next/server";
+import { ATTESTATIONS, INTERVIEW_ITEM_COUNT, SCORES, afterInterview, applyReview, credentialValid, interviewsUsed, MAX_INTERVIEWS, type Interview, type Signature } from "@/lib/competency/model";
+import { creditFor } from "@/lib/competency/credit";
+import { adminDb } from "@/lib/firebase/admin";
+import { actorFor, clinicalSigner, col, loadAssessment, log, notify } from "@/lib/competency/server";
+
+const clean = (v: unknown, max = 200) => String(v ?? "").trim().slice(0, max);
+const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
+
+const boardOf = (credential: string) => /^(QBA|QASP-S|ABAT)$/i.test(credential) ? "QABA" : /BCBA|BCaBA/i.test(credential) ? "BACB" : credential === "LBA" ? "State licensure board" : credential;
+
+/** The signer's credential comes from their profile (المشرفون › الصفحة التعريفية). */
+function signatureOf(supervisor: Record<string, any>, by: string, now: string, today: string, nameEn: string): Signature | { error: string } {
+  // The QABA form is in English: the signer's name as on their credential.
+  if (!/^[A-Za-z][A-Za-z .'-]{2,119}$/.test(nameEn)) return { error: "NAME_EN_REQUIRED" };
+  const sig: Signature = {
+    name: nameEn, credential: clean(supervisor.credentialType, 40), board: boardOf(clean(supervisor.credentialType, 40)),
+    number: clean(supervisor.credentialNumber, 60), expiresAt: clean(supervisor.credentialExpiresAt, 10), email: clean(supervisor.email, 200),
+    phone: clean(supervisor.phone, 40), signedAt: now, by,
+  };
+  if (!sig.credential || !sig.number || !sig.expiresAt) return { error: "CREDENTIAL_MISSING" };
+  if (!credentialValid(sig.expiresAt, today)) return { error: "CREDENTIAL_EXPIRED" };
+  return sig;
+}
+
+export async function POST(req: NextRequest) {
+  const body = await req.json().catch(() => ({}));
+  const a = await loadAssessment(clean(body.id));
+  if (!a) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  const actor = await actorFor(a);
+  if (!actor || actor.role === "candidate") return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const evaluatorOnly = actor.role !== "evaluator";
+  const now = new Date().toISOString();
+  const today = now.slice(0, 10);
+  const ref = col().doc(a.id);
+  const candidatePath = "/ar/competency";
+
+  if (body.action === "review") {
+    if (evaluatorOnly) return NextResponse.json({ error: "EVALUATOR_ONLY" }, { status: 403 });
+    if (a.stage !== "review") return NextResponse.json({ error: "WRONG_STAGE" }, { status: 409 });
+    const decisions: Record<string, { ok: boolean; note?: string }> = {};
+    for (const [k, v] of Object.entries(body.decisions || {})) {
+      if (/^[a-z]+$/.test(k) && v && typeof v === "object") decisions[k] = { ok: (v as { ok?: unknown }).ok === true, note: clean((v as { note?: unknown }).note, 1000) };
+    }
+    const result = applyReview(a, decisions, now);
+    if ("error" in result) return NextResponse.json(result, { status: 400 });
+    await ref.update({ skills: result.skills, stage: result.stage, reviewDueFrom: null, reviewedAt: now, updatedAt: now });
+    await log(a.id, result.stage === "fix" ? "returned" : "approved", actor.email, { round: a.round });
+    const returned = Object.values(result.skills).filter((s) => s.status === "fix").length;
+    await notify(result.stage === "fix"
+      ? { to: a.email, subject: "ملاحظات على متطلبات تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: [`راجع مقيّمك المتطلبات، وعنده ملاحظات على ${returned} من المهارات. أعد رفعها فقط ثم أرسلها للمراجعة.`], action: { label: "عرض الملاحظات", path: candidatePath } }
+      : { to: a.email, subject: "اعتُمدت متطلبات تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: ["اعتمد مقيّمك كل المتطلبات. الخطوة التالية مقابلة مباشرة مدتها 30 دقيقة، وسيصلك موعدها."], action: { label: "فتح صفحتي", path: candidatePath } });
+    return NextResponse.json({ success: true, stage: result.stage });
+  }
+
+  if (body.action === "schedule") {
+    if (evaluatorOnly) return NextResponse.json({ error: "EVALUATOR_ONLY" }, { status: 403 });
+    if (a.stage !== "interview") return NextResponse.json({ error: "WRONG_STAGE" }, { status: 409 });
+    const at = clean(body.at, 16);
+    const link = clean(body.link, 400);
+    if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(at) || at.slice(0, 10) < today) return NextResponse.json({ error: "INVALID_TIME" }, { status: 400 });
+    if (link && !/^https:\/\//.test(link)) return NextResponse.json({ error: "INVALID_LINK" }, { status: 400 });
+    await ref.update({ nextInterview: { at, link: link || null }, updatedAt: now });
+    await log(a.id, "scheduled", actor.email, { at });
+    const [d, t] = at.split("T");
+    await notify({ to: a.email, subject: "موعد مقابلة تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: [`موعد مقابلتك: ${d} الساعة ${t} (بتوقيت السعودية)، ومدتها 30 دقيقة.`, `هذه المحاولة ${interviewsUsed(a) + 1} من ${MAX_INTERVIEWS}.`, ...(link ? [`رابط الاجتماع: ${link}`] : [])], action: { label: "فتح صفحتي", path: candidatePath } });
+    return NextResponse.json({ success: true });
+  }
+
+  if (body.action === "interview") {
+    if (evaluatorOnly) return NextResponse.json({ error: "EVALUATOR_ONLY" }, { status: 403 });
+    if (a.stage !== "interview") return NextResponse.json({ error: "WRONG_STAGE" }, { status: 409 });
+    const result = body.result as Interview["result"];
+    if (!result || !["pass", "fail", "absent"].includes(result)) return NextResponse.json({ error: "INVALID_RESULT" }, { status: 400 });
+    let scores: number[] | undefined;
+    if (result !== "absent") {
+      scores = Array.isArray(body.scores) ? body.scores.map(Number) : [];
+      if (scores!.length !== INTERVIEW_ITEM_COUNT || scores!.some((s) => !(SCORES as readonly number[]).includes(s))) return NextResponse.json({ error: "SCORES_REQUIRED" }, { status: 400 });
+    }
+    // The scheduled time, unless the result is recorded before it (then: when it was recorded).
+    const scheduled = a.nextInterview?.at;
+    const entry: Interview = { at: scheduled && scheduled <= now.slice(0, 16) ? scheduled : now.slice(0, 16), result, ...(scores ? { scores } : {}), comments: clean(body.comments, 3000), recordedAt: now, by: actor.id };
+    const next = afterInterview(a, result);
+    const credit = next.credit ? creditFor(a, next.credit, now) : null;
+    const update: Record<string, unknown> = { interviews: [...(a.interviews || []), entry], stage: next.stage, nextInterview: null, updatedAt: now };
+    if (credit) update.credited = credit;
+    if (next.stage === "sign") update.verification = { periodStart: (a.intake?.submittedAt || a.createdAt || now).slice(0, 10), periodEnd: today };
+    await ref.update(update);
+    await log(a.id, `interview_${result}`, actor.email, { attempt: interviewsUsed(a) + 1 });
+    const left = MAX_INTERVIEWS - interviewsUsed(a) - 1;
+    await notify(result === "pass"
+      ? { to: a.email, subject: "اجتزت مقابلة تقييم الكفاءة", greeting: `مبروك ${a.name}`, lines: ["اجتزت المقابلة. بعد توقيع المقيّم والمشرف الإكلينيكي على نموذج الـ 15 ساعة يصلك النموذج الموقّع."], action: { label: "فتح صفحتي", path: candidatePath } }
+      : next.stage === "failed"
+        ? { to: a.email, subject: "نتيجة مقابلة تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: ["انتهت محاولات المقابلة الثلاث. للاستمرار يمكنك تجديد الاشتراك، وتواصل معنا لترتيب ذلك."] }
+        : { to: a.email, subject: "نتيجة مقابلة تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: [result === "absent" ? "لم تُعقد المقابلة لعدم الحضور، واحتُسبت محاولة." : "لم تجتز المقابلة هذه المرة. راجع ملاحظات المقيّم في صفحتك.", `بقي لك ${left} من ${MAX_INTERVIEWS} محاولات، وسيصلك موعد المقابلة التالية.`], action: { label: "فتح صفحتي", path: candidatePath } });
+    return NextResponse.json({ success: true, stage: next.stage });
+  }
+
+  if (body.action === "sign") {
+    if (evaluatorOnly) return NextResponse.json({ error: "EVALUATOR_ONLY" }, { status: 403 });
+    if (a.stage !== "sign") return NextResponse.json({ error: "WRONG_STAGE" }, { status: 409 });
+    const attest = Array.isArray(body.attestations) ? body.attestations : [];
+    if (attest.length !== ATTESTATIONS.length || attest.some((x: unknown) => x !== true)) return NextResponse.json({ error: "ATTESTATIONS_REQUIRED" }, { status: 400 });
+    const periodStart = clean(body.periodStart, 10), periodEnd = clean(body.periodEnd, 10);
+    if (!isDay(periodStart) || !isDay(periodEnd) || periodStart > periodEnd || periodEnd > today) return NextResponse.json({ error: "INVALID_PERIOD" }, { status: 400 });
+    const nameEn = clean(body.nameEn, 120).replace(/\s+/g, " ");
+    const sig = signatureOf(actor.supervisor || {}, actor.id, now, today, nameEn);
+    if ("error" in sig) return NextResponse.json(sig, { status: 409 });
+    const clinical = await clinicalSigner();
+    if (!clinical) return NextResponse.json({ error: "NO_CLINICAL_SIGNER" }, { status: 409 });
+    await ref.update({ stage: "clinical", verification: { ...(a.verification || {}), periodStart, periodEnd, evaluator: sig }, updatedAt: now });
+    await adminDb.collection("supervisors").doc(actor.id).update({ nameEn: sig.name });
+    await log(a.id, "evaluator_signed", actor.email);
+    await notify({ to: clinical.email, subject: `نموذج 15 ساعة بانتظار توقيعك: ${a.name}`, greeting: `مرحباً ${clinical.name}`, lines: [`اجتاز ${a.name} تقييم الكفاءة ووقّع المقيّم ${actor.name} على النموذج. التوقيع الثاني لك.`], action: { label: "مراجعة النموذج وتوقيعه", path: `/ar/supervisor-dashboard?section=competency&assessment=${a.id}` } });
+    return NextResponse.json({ success: true });
+  }
+
+  if (body.action === "clinicalSign") {
+    if (actor.role !== "clinical") return NextResponse.json({ error: "CLINICAL_ONLY" }, { status: 403 });
+    if (a.stage !== "clinical") return NextResponse.json({ error: "WRONG_STAGE" }, { status: 409 });
+    const nameEn = clean(body.nameEn, 120).replace(/\s+/g, " ");
+    const sig = signatureOf(actor.supervisor || {}, actor.id, now, today, nameEn);
+    if ("error" in sig) return NextResponse.json(sig, { status: 409 });
+    await ref.update({ stage: "done", completedAt: now, "verification.clinical": sig, updatedAt: now });
+    await adminDb.collection("supervisors").doc(actor.id).update({ nameEn: sig.name });
+    await log(a.id, "clinical_signed", actor.email);
+    await notify({ to: a.email, subject: "نموذج الـ 15 ساعة الموقّع جاهز", greeting: `مبروك ${a.name}`, lines: ["اكتمل تقييم الكفاءة، ونموذج التحقق من العمل الميداني (15 ساعة) موقّع من المقيّم والمشرف الإكلينيكي.", "حمّله من صفحتك وأرفقه بطلبك في QABA، واحتفظ بنسخة 7 سنوات."], action: { label: "تحميل النموذج", path: `/ar/competency/form/${a.id}` } });
+    return NextResponse.json({ success: true });
+  }
+
+  return NextResponse.json({ error: "UNKNOWN_ACTION" }, { status: 400 });
+}

@@ -154,7 +154,9 @@ export default function LoginPage() {
           ? "/ar/admin"
           : role === "trainee"
             ? "/ar/trainee-dashboard"
-            : role === "client"
+            : role === "candidate"
+              ? "/ar/competency"
+              : role === "client"
               ? "/ar/client-dashboard"
               : "/ar/supervisor-dashboard");
       // انتظر ثانية عشان الـ cookie ينحفظ
