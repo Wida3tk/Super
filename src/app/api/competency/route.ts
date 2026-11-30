@@ -136,6 +136,12 @@ export async function POST(req: NextRequest) {
     const event = await syncInterviewEvent({ assessmentId: a.id, candidateName: a.name, candidateEmail: a.email, evaluatorName: String(evaluator?.name || ""), evaluatorEmail: evaluator?.email, at, existingEventId: a.nextInterview?.calendarEventId });
     if (event) await ref.update({ "nextInterview.calendarEventId": event.eventId, ...(!evaluator?.competencyMeetLink && event.meetLink ? { "nextInterview.link": event.meetLink } : {}) });
     await log(a.id, kind === "MOVED" ? "interview_moved" : "interview_booked", a.email, { at });
+    const link = evaluator?.competencyMeetLink || event?.meetLink || a.nextInterview?.link || "";
+    await notify({
+      to: a.email, subject: kind === "MOVED" ? "تغيير موعد مقابلة تقييم الكفاءة" : "تأكيد موعد مقابلة تقييم الكفاءة", greeting: `مرحبًا ${a.name}`,
+      lines: [`موعد المقابلة: ${at.slice(0, 10)} الساعة ${at.slice(11)} بتوقيت السعودية، ومدتها 30 دقيقة.`, `المحاولة ${interviewsUsed(a) + 1} من ${MAX_INTERVIEWS}. يمكن تغيير الموعد من صفحة الخدمة قبل 24 ساعة على الأقل.`, ...(link ? [`رابط الاجتماع: ${link}`] : [])],
+      action: { label: "فتح صفحة الخدمة", path: "/ar/competency" },
+    });
     if (evaluator) await notify({
       to: evaluator.email, subject: `${kind === "MOVED" ? "تغيير موعد" : "حجز"} مقابلة تقييم الكفاءة: ${a.name}`, greeting: `مرحباً ${evaluator.name}`,
       lines: [`${kind === "MOVED" ? "غيّر" : "حجز"} ${a.name} موعد المقابلة: ${at.replace("T", " الساعة ")} (بتوقيت السعودية).`],

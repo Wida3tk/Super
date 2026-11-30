@@ -39,8 +39,8 @@ async function linkEvaluator(a: Assessment, evaluatorId: string, adminEmail: str
     update.invitedAt = now;
     inviteLink = invite.link;
     await notify({
-      to: a.email, subject: "بدء خدمة تقييم الكفاءة في سلوكيرا", greeting: `مرحباً ${a.name}`,
-      lines: [`سعداء بانضمامك إلى خدمة تقييم الكفاءة (${TRACK_LABEL[a.track]}). مقيّمك: ${evaluator.name}.`, "أنشئ كلمة المرور من الزر التالي، ثم ادخل لصفحتك لتعبئة الإقرار والبيانات ورفع المتطلبات.", "الخدمة مفتوحة لك 3 أشهر من تاريخ الدفع."],
+      to: a.email, subject: "بدء خدمة تقييم الكفاءة في سلوكيرا", greeting: `مرحبًا ${a.name}`,
+      lines: [`أهلًا بك في خدمة تقييم الكفاءة لفني تحليل السلوك (${TRACK_LABEL[a.track]}). المقيّم: ${evaluator.name}.`, "الخطوة الأولى: إنشاء كلمة المرور من الزر أدناه، ثم الدخول إلى صفحة الخدمة لتعبئة الإقرار والبيانات ورفع المتطلبات.", "مدة الخدمة 3 أشهر من تاريخ التسجيل والدفع."],
       action: { label: "إنشاء كلمة المرور", url: invite.link },
     });
   }
@@ -147,7 +147,7 @@ export async function PATCH(req: NextRequest) {
   if (body.action === "resendInvite") {
     if (!a.evaluatorId) return NextResponse.json({ error: "NOT_LINKED" }, { status: 409 });
     const invite = await candidateInviteLink(a.email, a.name);
-    await notify({ to: a.email, subject: "رابط الدخول لخدمة تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: ["هذا رابط جديد لإنشاء كلمة المرور والدخول إلى صفحتك."], action: { label: "إنشاء كلمة المرور", url: invite.link } });
+    await notify({ to: a.email, subject: "رابط الدخول لخدمة تقييم الكفاءة", greeting: `مرحبًا ${a.name}`, lines: ["رابط جديد لإنشاء كلمة المرور والدخول إلى صفحة الخدمة."], action: { label: "إنشاء كلمة المرور", url: invite.link } });
     await col().doc(a.id).update({ authUid: invite.uid, invitedAt: now, updatedAt: now });
     return NextResponse.json({ success: true, inviteLink: process.env.EMAIL_SERVICE_API_KEY ? undefined : invite.link });
   }
@@ -164,7 +164,7 @@ export async function PATCH(req: NextRequest) {
     const credit = ended && reachedInterview(a) ? creditFor(a, a.stage === "failed" ? "attempts_used" : "expired_after_interview", now) : null;
     await col().doc(a.id).update({ paidAt, stage, interviews: [], nextInterview: null, previousPeriods: previous, ...(credit ? { credited: credit } : {}), updatedAt: now });
     await log(a.id, "renewed", by, { paidAt });
-    await notify({ to: a.email, subject: "تم تجديد خدمة تقييم الكفاءة", greeting: `مرحباً ${a.name}`, lines: ["جُدّدت خدمتك لمدة 3 أشهر جديدة، ومعها 3 محاولات للمقابلة."], action: { label: "فتح صفحتي", path: "/ar/competency" } });
+    await notify({ to: a.email, subject: "تجديد خدمة تقييم الكفاءة", greeting: `مرحبًا ${a.name}`, lines: ["تم تجديد الخدمة لمدة 3 أشهر جديدة، ومعها 3 محاولات للمقابلة."], action: { label: "فتح صفحة الخدمة", path: "/ar/competency" } });
     return NextResponse.json({ success: true });
   }
 
