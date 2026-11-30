@@ -12,6 +12,7 @@ import SupervisionHours, { SessionModal } from "@/components/supervisor/Supervis
 import SupervisorNotifications from "@/components/supervisor/SupervisorNotifications";
 import ImportGaps, { type ImportGap } from "@/components/supervisor/ImportGaps";
 import TraineeSupervisionWorkspace, { type WorkspaceTab } from "@/components/supervisor/TraineeSupervisionWorkspace";
+import CompetencyWorkspace from "@/components/competency/CompetencyWorkspace";
 import { ChatInbox, ChatThread, useUnreadMessages } from "@/components/messages/Chat";
 import { conversationId } from "@/lib/messages/model";
 import { ALERTS, CYCLE_STAGES, type AlertKey, type CycleStage, type buildMonthCycle } from "@/lib/admin/controlRoom";
@@ -21,7 +22,7 @@ import "@/styles/admin-today.css";
 import "@/styles/supervisor.css";
 
 type Cycle = ReturnType<typeof buildMonthCycle>;
-type Section = "today" | "trainees" | "messages" | "bookings" | "policies";
+type Section = "today" | "trainees" | "competency" | "messages" | "bookings" | "policies";
 type FileTab = "summary" | "sessions" | "review" | "chat" | "plan" | "records" | "files";
 
 const MONTH_NAMES = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
@@ -43,6 +44,10 @@ interface Props {
   approvedActivities: any[];
   importGaps?: ImportGap[];
   graduates?: Graduate[];
+  competency?: any[];
+  competencyRoles?: { evaluator: boolean; clinical: boolean };
+  evaluatorNames?: Record<string, string>;
+  initialAssessmentId?: string;
   cycles: Record<string, Cycle>;
   currentMonth: string;
   previousMonth: string;
@@ -57,6 +62,7 @@ export default function SupervisorPortal(props: Props) {
   const sections: { key: Section; label: string; icon: string }[] = [
     { key: "today", label: "اليوم", icon: "home" },
     { key: "trainees", label: isConsultant ? "ساعات الإشراف" : "المتدربون", icon: "users" },
+    ...(props.competencyRoles?.evaluator || props.competencyRoles?.clinical ? [{ key: "competency" as Section, label: "تقييمات الكفاءة", icon: "star" }] : []),
     { key: "messages", label: "المحادثات", icon: "message" },
     { key: "bookings", label: "المقابلات والمواعيد", icon: "calendar" },
     ...(!isConsultant ? [{ key: "policies" as Section, label: "السياسات", icon: "book" }] : []),
@@ -108,6 +114,9 @@ export default function SupervisorPortal(props: Props) {
   };
 
   const unread = props.notifications.length;
+  // Waiting on this supervisor: reviews, interviews to record, and signatures.
+  const competencyWaiting = (props.competency || []).filter((a: any) =>
+    (props.competencyRoles?.evaluator && a.evaluatorId === supervisor.id && ["review", "interview", "sign"].includes(a.stage)) || (props.competencyRoles?.clinical && a.stage === "clinical")).length;
   const today = new Date().toISOString().slice(0, 10);
   const weekAhead = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
   const upcoming = bookings.filter((b) => b.date >= today && (!b.meetingStatus || b.meetingStatus === "pending"));
@@ -135,6 +144,7 @@ export default function SupervisorPortal(props: Props) {
                 <span>{item.label}</span>
                 {item.key === "today" && pending.length > 0 && <em className="sp-badge">{pending.length}</em>}
                 {item.key === "messages" && unreadMessages > 0 && <em className="sp-badge">{unreadMessages}</em>}
+                {item.key === "competency" && competencyWaiting > 0 && <em className="sp-badge">{competencyWaiting}</em>}
               </button>
             ))}
           </nav>
@@ -226,6 +236,17 @@ export default function SupervisorPortal(props: Props) {
               {!isConsultant && <SeatsManager supervisorId={supervisor.id} currentSeats={supervisor.availableSeats ?? 0} />}
             </div>
           </div>
+        )}
+
+        {section === "competency" && (
+          <CompetencyWorkspace
+            locale={locale}
+            supervisor={supervisor}
+            assessments={props.competency || []}
+            roles={props.competencyRoles || { evaluator: false, clinical: false }}
+            evaluatorNames={props.evaluatorNames || {}}
+            initialId={props.initialAssessmentId}
+          />
         )}
 
         {section === "policies" && (

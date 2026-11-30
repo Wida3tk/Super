@@ -49,7 +49,7 @@ export async function POST(request: NextRequest) {
 
     const email = decoded.email?.trim().toLowerCase() || "";
     const isAdmin = email === process.env.ADMIN_EMAIL?.trim().toLowerCase();
-    let role: "admin" | "administrative_assistant" | "supervisor" | "trainee" | "client" | "unknown" =
+    let role: "admin" | "administrative_assistant" | "supervisor" | "trainee" | "candidate" | "client" | "unknown" =
       isAdmin ? "admin" : "unknown";
     if (!isAdmin && decoded.role === ASSISTANT_ROLE) {
       const record = await withDeadline(adminDb.collection("administrativeAssistants").doc(decoded.uid).get(), 8000);
@@ -71,6 +71,7 @@ export async function POST(request: NextRequest) {
           .limit(1)
           .get(), 8000);
         if (!trainee.empty) role = "trainee";
+        else if (!(await withDeadline(adminDb.collection("competencyAssessments").where("email", "==", email).limit(1).get(), 8000)).empty) role = "candidate";
         else if ((await withDeadline(adminDb.collection("clients").doc(decoded.uid).get(), 8000)).exists) role = "client";
       }
     }

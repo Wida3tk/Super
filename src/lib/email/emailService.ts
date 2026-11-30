@@ -287,3 +287,15 @@ export async function sendLoggingReminderEmail(data: {
   `);
   await sendEmail(data.to, content.subject, html);
 }
+
+/** Competency assessment (تقييم الكفاءة): one email shape for every step. */
+export async function sendCompetencyEmail(data: { to: string; subject: string; greeting: string; lines: string[]; action?: { label: string; path?: string; url?: string } }): Promise<void> {
+  const body = data.lines.map((line) => `<p>${escapeHtml(line)}</p>`).join("");
+  const href = data.action ? data.action.url || `${APP_URL}${data.action.path || ""}` : "";
+  const html = baseTemplate(`
+    <h2>${escapeHtml(data.greeting)}</h2>
+    ${body}
+    ${data.action ? `<div style="text-align:center;margin:24px 0;"><a href="${href}" class="btn">${escapeHtml(data.action.label)}</a></div>` : ""}
+  `);
+  await sendEmail(data.to, data.subject, html);
+}

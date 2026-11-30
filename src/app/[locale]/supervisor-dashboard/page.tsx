@@ -9,7 +9,7 @@ import type { FieldworkActivity } from "@/types";
 
 interface Props {
   params: Promise<{ locale: string }>;
-  searchParams: Promise<{ section?: string; trainee?: string; chat?: string }>;
+  searchParams: Promise<{ section?: string; trainee?: string; chat?: string; assessment?: string }>;
 }
 
 export default async function SupervisorDashboardPage({ params, searchParams }: Props) {
@@ -132,6 +132,23 @@ export default async function SupervisorDashboardPage({ params, searchParams }: 
   };
   const query = await searchParams;
   // Sessions from the supervisor's workbook that the admin imported without a usable date.
+  // Competency assessments: only for supervisors the admin gave the permission to.
+  const competencyRoles = { evaluator: supervisor.competencyEvaluator === true, clinical: supervisor.clinicalSigner === true };
+  let competency: Record<string, unknown>[] = [];
+  if (competencyRoles.evaluator || competencyRoles.clinical) {
+    const [mine, waiting, signed] = await Promise.all([
+      competencyRoles.evaluator ? adminDb.collection("competencyAssessments").where("evaluatorId", "==", supervisor.id).get() : null,
+      competencyRoles.clinical ? adminDb.collection("competencyAssessments").where("stage", "==", "clinical").get() : null,
+      competencyRoles.clinical ? adminDb.collection("competencyAssessments").where("verification.clinical.by", "==", supervisor.id).limit(30).get() : null,
+    ]);
+    const byId = new Map<string, Record<string, unknown>>();
+    for (const snap of [mine, waiting, signed]) snap?.docs.forEach((d) => byId.set(d.id, { id: d.id, ...d.data() }));
+    competency = [...byId.values()];
+  }
+  const evaluatorNames: Record<string, string> = competencyRoles.clinical
+    ? Object.fromEntries((await adminDb.collection("supervisors").where("competencyEvaluator", "==", true).get()).docs.map((d) => [d.id, String(d.data().name || "")]))
+    : {};
+
   // Graduates stay linked to their supervisor; they are listed apart from current trainees.
   const graduatesSnap = await adminDb.collection("trainees").where("currentSupervisorId", "==", supervisor.id).where("status", "==", "completed").get();
   const graduates = (await withContractDates(graduatesSnap.docs.map((doc) => ({ id: doc.id, ...doc.data() }) as any)))
@@ -164,6 +181,10 @@ export default async function SupervisorDashboardPage({ params, searchParams }: 
       approvedActivities={approvedActivities}
       importGaps={importGaps}
       graduates={graduates}
+      competency={JSON.parse(JSON.stringify(competency))}
+      competencyRoles={competencyRoles}
+      evaluatorNames={evaluatorNames}
+      initialAssessmentId={typeof query.assessment === "string" ? query.assessment : undefined}
       cycles={JSON.parse(JSON.stringify(cycles))}
       currentMonth={currentMonth}
       previousMonth={previousMonth}

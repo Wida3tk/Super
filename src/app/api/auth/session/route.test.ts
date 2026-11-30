@@ -15,6 +15,7 @@ it("does no role queries for configured administrators and keeps secure cookie f
 it("stops after identifying a supervisor, preserving priority over trainee records", async () => { mocks.exists = { supervisors: true, trainees: true }; const res = await POST(request()); expect((await res.json()).role).toBe("supervisor"); expect(mocks.reads).toEqual(["supervisors"]); });
 it("skips client reads when the account is a trainee", async () => { mocks.exists = { trainees: true }; const res = await POST(request()); expect((await res.json()).role).toBe("trainee"); expect(mocks.reads).toEqual(["supervisors", "trainees"]); });
 it("does not allow non-admin accounts into the administrator portal", async () => { mocks.exists = { supervisors: true }; const res = await POST(request({ token: "token", portal: "admin" })); expect(res.status).toBe(403); expect(res.headers.get("set-cookie")).toBeNull(); });
+it("recognises a competency candidate before checking client records", async () => { mocks.exists = { competencyAssessments: true, clients: true }; const res = await POST(request()); expect((await res.json()).role).toBe("candidate"); expect(mocks.reads).toEqual(["supervisors", "trainees", "competencyAssessments"]); });
 it("routes an active assistant using the signed claim and live record without granting admin", async () => {
   mocks.verify.mockResolvedValue({ uid: "a", email: "a@example.com", role: "administrative_assistant" });
   mocks.assistant = { email: "a@example.com", active: true, role: "administrative_assistant", scope: "all", supervisorIds: [] };
