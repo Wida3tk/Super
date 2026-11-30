@@ -8,6 +8,7 @@ import { directoryState } from "@/lib/lifecycle/directory";
 import { STANDINGS, type Standing, type TraineeStanding } from "@/lib/admin/supervisorRoster";
 import { markGraduated } from "@/lib/admin/graduate";
 import UiIcon from "@/components/ui/UiIcon";
+import { offersSupervision } from "@/lib/admin/accountType";
 
 /**
  * The admin's trainee list. One row of tabs splits it by where the trainee is:
@@ -420,7 +421,7 @@ export default function TraineeDirectory({ trainees, supervisors, transitions, i
                 <label>إسناد مباشر لمشرف
                   <select disabled={busy} value={assignment} onChange={(e) => setAssignment(e.target.value)}>
                     <option value="">اختيار المشرف</option>
-                    {supervisors.filter((s) => s.isActive !== false && s.accountType !== "consultant").map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
+                    {supervisors.filter((s) => s.isActive !== false && offersSupervision(s)).map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                   </select>
                 </label>
                 <button type="button" disabled={busy || !assignment} onClick={() => void save("assign")}>إسناد وتفعيل الإشراف</button>

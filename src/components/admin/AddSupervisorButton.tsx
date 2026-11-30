@@ -244,7 +244,7 @@ export default function AddSupervisorButton({
 
             <form onSubmit={handleSubmit}>
               <div className="modal-body">
-                <div className="field">
+                {form.accountType !== "evaluator" && <div className="field">
                   <label>ربط بصفحة تعريفية جاهزة</label>
                   <select
                     value={form.publicProfileId}
@@ -271,7 +271,7 @@ export default function AddSupervisorButton({
                   <div className="profile-hint">
                     تظهر هنا الصفحات الجاهزة غير المرتبطة فقط، وسيبقى رابطها الحالي كما هو.
                   </div>
-                </div>
+                </div>}
                 <div className="field">
                   <label>
                     نوع الحساب <span>*</span>
@@ -279,7 +279,7 @@ export default function AddSupervisorButton({
                   <select
                     value={form.accountType}
                     onChange={(e) =>
-                      setForm((p) => ({ ...p, accountType: e.target.value }))
+                      setForm((p) => ({ ...p, accountType: e.target.value, ...(e.target.value === "evaluator" ? { publicProfileId: "", bio: "" } : {}) }))
                     }
                     style={{
                       width: "100%",
@@ -295,7 +295,15 @@ export default function AddSupervisorButton({
                     <option value="consultant">
                       مستشار — للاستشارات المهنية
                     </option>
+                    <option value="evaluator">
+                      مقيّم تقييم الكفاءة فقط — بدون صفحة تعريفية
+                    </option>
                   </select>
+                  {form.accountType === "evaluator" && (
+                    <div className="profile-hint">
+                      لا تُنشأ له صفحة على الموقع، ولا يظهر في الحجوزات أو الإسناد. يدخل بوابة المشرف ويرى تقييمات الكفاءة والمحادثات فقط.
+                    </div>
+                  )}
                 </div>
                 <div className="field">
                   <label>
@@ -317,6 +325,7 @@ export default function AddSupervisorButton({
                   </label>
                   <input
                     type="email"
+                    autoComplete="off"
                     placeholder="supervisor@sulukera.com"
                     value={form.email}
                     onChange={(e) =>
@@ -331,6 +340,7 @@ export default function AddSupervisorButton({
                   </label>
                   <input
                     type="password"
+                    autoComplete="new-password"
                     placeholder="8 أحرف على الأقل"
                     value={form.password}
                     onChange={(e) =>
@@ -343,7 +353,7 @@ export default function AddSupervisorButton({
                     شاركها مع المشرف، يمكنه تغييرها لاحقاً
                   </div>
                 </div>
-                <div className="field">
+                {form.accountType !== "evaluator" && <div className="field">
                   <label>نبذة عن المشرف <span>*</span></label>
                   <input
                     type="text"
@@ -354,7 +364,7 @@ export default function AddSupervisorButton({
                     }
                     required
                   />
-                </div>
+                </div>}
 
                 {msg && (
                   <div className={`modal-msg ${isError ? "err" : "ok"}`}>

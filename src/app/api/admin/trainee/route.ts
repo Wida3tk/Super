@@ -3,6 +3,7 @@ import { logActivity } from "@/lib/activityLog";
 import { adminDb, adminAuth } from "@/lib/firebase/admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireAdmin } from "@/lib/auth/serverAuth";
+import { offersSupervision } from "@/lib/admin/accountType";
 
 // إضافة متدرب جديد
 export async function POST(req: NextRequest) {
@@ -18,7 +19,7 @@ export async function POST(req: NextRequest) {
     if (
       !supervisor.exists ||
       supervisor.data()?.isActive === false ||
-      supervisor.data()?.accountType === "consultant"
+      !offersSupervision(supervisor.data())
     )
       return NextResponse.json(
         { error: "INVALID_ACTIVE_SUPERVISOR" },
@@ -324,7 +325,7 @@ export async function PATCH(req: NextRequest) {
     if (
       !supervisorRecord.exists ||
       supervisorRecord.data()?.isActive === false ||
-      supervisorRecord.data()?.accountType === "consultant"
+      !offersSupervision(supervisorRecord.data())
     ) {
       return NextResponse.json(
         { error: "INVALID_ACTIVE_SUPERVISOR" },

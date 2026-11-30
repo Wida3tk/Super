@@ -5,6 +5,7 @@ import { requireAdmin } from "@/lib/auth/serverAuth";
 import { adminDb } from "@/lib/firebase/admin";
 import { boardColumn, monthlyMovement } from "@/lib/admin/onboarding";
 import { countsAsInterview, interviewAllowance, needsReschedule } from "@/lib/onboarding/interviews";
+import { offersSupervision } from "@/lib/admin/accountType";
 
 const monthsBack = (count: number) => {
   const now = new Date();
@@ -48,7 +49,7 @@ export default async function OnboardingPage({ params }: { params: Promise<{ loc
     }];
   });
   const supervisors = supervisorsSnap.docs.filter((d) => !d.data().isDemo).map((d) => ({
-    id: d.id, name: String(d.data().name || d.id), active: d.data().isActive !== false, consultant: d.data().accountType === "consultant", seats: Number(d.data().availableSeats || 0),
+    id: d.id, name: String(d.data().name || d.id), active: d.data().isActive !== false, consultant: !offersSupervision(d.data()), seats: Number(d.data().availableSeats || 0),
   }));
   const movement = monthlyMovement(months, transitionsSnap.docs.map((d) => d.data()), all);
   return (

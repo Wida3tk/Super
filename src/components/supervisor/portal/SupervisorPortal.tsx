@@ -60,7 +60,11 @@ interface Props {
 export default function SupervisorPortal(props: Props) {
   const { locale, supervisor, trainees, bookings, currentMonth, previousMonth, cycles } = props;
   const isConsultant = supervisor.accountType === "consultant";
-  const sections: { key: Section; label: string; icon: string }[] = [
+  const evaluatorOnly = supervisor.accountType === "evaluator";
+  const sections: { key: Section; label: string; icon: string }[] = evaluatorOnly ? [
+    { key: "competency", label: "تقييمات الكفاءة", icon: "star" },
+    { key: "messages", label: "المحادثات", icon: "message" },
+  ] : [
     { key: "today", label: "اليوم", icon: "home" },
     { key: "trainees", label: isConsultant ? "ساعات الإشراف" : "المتدربون", icon: "users" },
     ...(props.competencyRoles?.evaluator || props.competencyRoles?.clinical ? [{ key: "competency" as Section, label: "تقييمات الكفاءة", icon: "star" }] : []),
@@ -70,7 +74,7 @@ export default function SupervisorPortal(props: Props) {
   ];
   const validTrainee = trainees.some((t) => t.id === props.initialTraineeId) ? props.initialTraineeId! : null;
   const [section, setSection] = useState<Section>(
-    validTrainee || props.initialSection === "graduates" ? "trainees" : sections.some((s) => s.key === props.initialSection) ? (props.initialSection as Section) : "today",
+    validTrainee || props.initialSection === "graduates" ? "trainees" : sections.some((s) => s.key === props.initialSection) ? (props.initialSection as Section) : evaluatorOnly ? "competency" : "today",
   );
   const [traineeId, setTraineeId] = useState<string | null>(validTrainee);
   const [fileTab, setFileTab] = useState<FileTab>("summary");
@@ -130,7 +134,7 @@ export default function SupervisorPortal(props: Props) {
           <div className="sp-brand">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src="/logo.svg" alt="سلوكيرا" />
-            <small>{isConsultant ? "بوابة المستشار" : "بوابة المشرف"}</small>
+            <small>{evaluatorOnly ? "بوابة المقيّم" : isConsultant ? "بوابة المستشار" : "بوابة المشرف"}</small>
           </div>
           <nav className="sp-nav" aria-label="أقسام البوابة">
             {sections.map((item) => (

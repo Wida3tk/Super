@@ -15,6 +15,7 @@ import UiIcon from "@/components/ui/UiIcon";
 import { STANDINGS, type Standing, type SupervisorCard, type SupervisorHours, type TraineeStanding } from "@/lib/admin/supervisorRoster";
 import { normalizeProviderPhotoUrl } from "@/lib/providerPhoto";
 import { markGraduated } from "@/lib/admin/graduate";
+import { offersSupervision } from "@/lib/admin/accountType";
 import "@/styles/admin-today.css";
 import "@/styles/admin-roster.css";
 import "@/styles/admin-supervisors.css";
@@ -32,7 +33,7 @@ export interface FileData {
   work: { trainees: any[]; activities: any[]; sessions: any[]; minutes: any[]; documents: any[] };
 }
 type Tab = "overview" | "trainees" | "graduates" | "hours" | "work" | "schedule";
-type Filter = "all" | "attention" | "active" | "stopped" | "consultant";
+type Filter = "all" | "attention" | "active" | "stopped" | "consultant" | "evaluator";
 
 const num = (n: number) => new Intl.NumberFormat("en", { maximumFractionDigits: 1 }).format(n);
 const monthName = (month: string, short = false) =>
@@ -125,9 +126,9 @@ export default function SupervisorsWorkspace({ locale, people, roster, months, f
   const q = query.trim().toLowerCase();
   const visible = people
     .filter((p) => !q || [p.name, p.email].some((v) => String(v || "").toLowerCase().includes(q)))
-    .filter((p) => filter === "all" || (filter === "attention" ? needsAttention(p.id) : filter === "active" ? p.isActive !== false : filter === "stopped" ? p.isActive === false : p.accountType === "consultant"))
+    .filter((p) => filter === "all" || (filter === "attention" ? needsAttention(p.id) : filter === "active" ? p.isActive !== false : filter === "stopped" ? p.isActive === false : p.accountType === filter))
     .sort((a, b) => Number(b.isActive !== false) - Number(a.isActive !== false) || Number(needsAttention(b.id)) - Number(needsAttention(a.id)) || a.name.localeCompare(b.name, "ar"));
-  const holders = people.filter((p) => p.accountType !== "consultant" && p.isActive !== false);
+  const holders = people.filter((p) => offersSupervision(p) && p.isActive !== false);
   const totalSeats = holders.reduce((n, p) => n + (seatsById[p.id] || 0), 0);
   const sum = (key: keyof SupervisorHours) => roster.cards.reduce((n, c) => n + c.hours[period][key], 0);
   const activeTrainees = roster.standings.filter((t) => t.serving && !t.paused && t.supervisorId).length;
@@ -137,6 +138,7 @@ export default function SupervisorsWorkspace({ locale, people, roster, months, f
     ["active", "نشط", people.filter((p) => p.isActive !== false).length],
     ["stopped", "موقوف", people.filter((p) => p.isActive === false).length],
     ["consultant", "مستشار", people.filter((p) => p.accountType === "consultant").length],
+    ...(people.some((p) => p.accountType === "evaluator") ? [["evaluator", "مقيّم كفاءة", people.filter((p) => p.accountType === "evaluator").length] as [Filter, string, number]] : []),
   ];
 
   function exportMonth() {
@@ -200,7 +202,8 @@ export default function SupervisorsWorkspace({ locale, people, roster, months, f
             const hours = card?.hours[period];
             const flags = card ? ATTENTION.filter((k) => card.counts[k] > 0) : [];
             const disputes = card?.openSessions.filter((s) => s.state === "disputed").length || 0;
-            const consultant = person.accountType === "consultant";
+            const consultant = !offersSupervision(person);
+            const evaluatorOnly = person.accountType === "evaluator";
             return (
               // The whole card opens the file; the name is the accessible link and the seat buttons stay separate.
               <article key={person.id} className={`sv-card${person.isActive === false ? " is-stopped" : ""}`} onClick={() => router.push(href(person.id))}>
@@ -208,7 +211,7 @@ export default function SupervisorsWorkspace({ locale, people, roster, months, f
                   <Avatar person={person} />
                   <span className="sv-card-name">
                     <Link href={href(person.id)} onClick={(e) => e.stopPropagation()}><b>{person.name}</b></Link>
-                    <small>{person.isActive === false ? "موقوف" : consultant ? "مستشار" : person.email}</small>
+                    <small>{person.isActive === false ? "موقوف" : evaluatorOnly ? "مقيّم تقييم الكفاءة" : consultant ? "مستشار" : person.email}</small>
                   </span>
                   <UiIcon name="arrowLeft" size={16} className="sv-go" />
                 </span>
@@ -246,7 +249,8 @@ function SupervisorFile({ locale, file, card, standings, months, initialTab, bas
 }) {
   const router = useRouter();
   const person = file.supervisor;
-  const consultant = person.accountType === "consultant";
+  const consultant = !offersSupervision(person);
+  const evaluatorOnly = person.accountType === "evaluator";
   const tabs: [Tab, string][] = [
     ["overview", "نظرة عامة"],
     ["trainees", "المتدربون الحاليون"],
@@ -325,14 +329,14 @@ function SupervisorFile({ locale, file, card, standings, months, initialTab, bas
           <p>
             <span dir="ltr">{person.email}</span>
             {person.isActive === false ? <em className="sk-chip danger">موقوف</em> : <em className="sk-chip success">نشط</em>}
-            {consultant && <em className="sk-chip">مستشار</em>}
+            {evaluatorOnly ? <em className="sk-chip">مقيّم تقييم الكفاءة · بدون صفحة تعريفية</em> : consultant && <em className="sk-chip">مستشار</em>}
           </p>
         </div>
         <div className="sv-file-actions">
           <button type="button" className="sv-btn is-primary" onClick={() => setDialog("hours")}><UiIcon name="upload" size={16} /> تحديث الساعات من ملف</button>
           <button type="button" className="sv-btn" onClick={() => setDialog("profile")}><UiIcon name="user" size={16} /> تعديل الصفحة التعريفية</button>
           <button type="button" className="sv-btn" onClick={() => setDialog("auth")}><UiIcon name="shield" size={16} /> الدخول والبريد</button>
-          <a className="sv-btn" href={`/${locale}/supervisor/${person.publicProfileId || person.id}`} target="_blank" rel="noreferrer"><UiIcon name="eye" size={16} /> الصفحة العامة</a>
+          {!evaluatorOnly && <a className="sv-btn" href={`/${locale}/supervisor/${person.publicProfileId || person.id}`} target="_blank" rel="noreferrer"><UiIcon name="eye" size={16} /> الصفحة العامة</a>}
           <span className="sv-more">
             <button type="button" className="sv-btn" aria-expanded={more} onClick={() => setMore((v) => !v)}>المزيد…</button>
             {more && (
@@ -350,7 +354,7 @@ function SupervisorFile({ locale, file, card, standings, months, initialTab, bas
         <div className="sv-kpi k-seats">
           <span>مقاعد متاحة</span>
           {consultant ? <b>—</b> : <SeatStepper large supervisorId={person.id} initial={Number(person.availableSeats || 0)} />}
-          <small>{consultant ? "المستشار لا يستقبل متدربين" : "يظهر نفس الرقم في حساب المشرف"}</small>
+          <small>{evaluatorOnly ? "المقيّم لا يستقبل متدربي إشراف" : consultant ? "المستشار لا يستقبل متدربين" : "يظهر نفس الرقم في حساب المشرف"}</small>
         </div>
         <div className="sv-kpi k-trainees"><span>متدربون نشطون</span><b>{card?.active || 0}</b><small>{card?.paused ? `و${card.paused} في تأجيل معتمد` : `${attention.length} يحتاجون متابعة`}</small></div>
         <button type="button" className="sv-kpi k-grads" onClick={() => setTab("graduates")}><span>متخرجون</span><b>{card?.graduates || 0}</b><small>أنهوا الإشراف معه · عرضهم</small></button>

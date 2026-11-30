@@ -6,6 +6,7 @@ import { requireAdmin } from "@/lib/auth/serverAuth";
 import { syncTraineeFieldworkTotals } from "@/lib/fieldwork/syncTotals";
 import { sendTraineeInvitationEmail } from "@/lib/email/emailService";
 import { priorSafeImportBatch } from "@/lib/imports/priorSafeBatch";
+import { offersSupervision } from "@/lib/admin/accountType";
 
 export const dynamic = "force-dynamic";
 
@@ -202,7 +203,7 @@ export async function POST(request: NextRequest) {
       isActive: true,
       accountType: "supervisor",
     };
-    if (supervisorData.isActive === false || supervisorData.accountType === "consultant") {
+    if (supervisorData.isActive === false || !offersSupervision(supervisorData)) {
       return NextResponse.json({ error: "SUPERVISOR_NOT_ACTIVE" }, { status: 409 });
     }
 

@@ -13,6 +13,7 @@ import AdminAgreementModal from "@/components/admin/AdminAgreementModal";
 import { traineeRules } from "@/lib/qaba/compliance";
 import Link from "next/link";
 import { useParams } from "next/navigation";
+import { offersSupervision } from "@/lib/admin/accountType";
 
 const COLORS = {
   primary: "#0D40FC",
@@ -356,7 +357,7 @@ function AddTraineeModal({ onClose, supervisors }: { onClose: () => void; superv
           المشرف (اختياري)
           <select value={supervisorId} onChange={event => setSupervisorId(event.target.value)} style={{ width: "100%", padding: 10, marginTop: 6 }}>
             <option value="">دون إسناد حاليًا</option>
-            {supervisors.filter(s => s.isActive !== false && s.accountType !== "consultant").map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+            {supervisors.filter(s => s.isActive !== false && offersSupervision(s)).map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
           </select>
         </label>
         {error && (
