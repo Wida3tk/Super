@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import LogoutButton from "@/components/LogoutButton";
 import { ChatThread } from "@/components/messages/Chat";
 import {
-  EMPLOYMENT_LABEL, MAX_INTERVIEWS, RESCHEDULE_HOURS, hoursUntil, MAX_VIDEO_MB, TRACK_LABEL, daysLeft, deadlineOf, interviewsUsed, isExpired, readiness,
+  EMPLOYMENT_LABEL, MAX_INTERVIEWS, attemptsLabel, RESCHEDULE_HOURS, hoursUntil, MAX_VIDEO_MB, TRACK_LABEL, daysLeft, deadlineOf, interviewsUsed, isExpired, readiness,
   requiredDocuments, skillList, type Assessment, type Employment,
 } from "@/lib/competency/model";
 import { UPLOAD_ERRORS, uploadCompetencyFile } from "@/lib/competency/uploadClient";
@@ -88,7 +88,7 @@ export default function CandidatePortal({ locale, assessment: a, evaluatorName, 
           {["sign", "clinical", "done"].includes(a.stage)
             ? <div><small>المهلة</small><b>{a.stage === "done" ? "اكتمل" : "اجتزت"}</b><small>{a.stage === "done" ? `في ${String(a.completedAt || "").slice(0, 10)}` : "لا تؤثر المهلة على التوقيع"}</small></div>
             : <div><small>متبقي من المهلة</small><b>{expired ? "انتهت" : `${Math.max(0, left)} يومًا`}</b><small>تنتهي {deadlineOf(a)}</small></div>}
-          <div><small>المقابلات</small><b>{MAX_INTERVIEWS - interviewsUsed(a)} متاحة</b><small>من {MAX_INTERVIEWS} محاولات</small></div>
+          <div><small>المقابلات</small><b>{attemptsLabel(MAX_INTERVIEWS - interviewsUsed(a))}</b><small>متاحة من أصل {attemptsLabel(MAX_INTERVIEWS)}</small></div>
           <div><small>المهارات المقبولة</small><b>{ready.accepted} من {ready.total}</b><small>{a.round ? `جولة المراجعة ${a.round}` : "لم تُرسل بعد"}</small></div>
         </section>
 
@@ -96,7 +96,7 @@ export default function CandidatePortal({ locale, assessment: a, evaluatorName, 
 
         {expired && <section className="cp-card is-warn"><h2>انتهت مهلة الخدمة</h2><p>مرت 3 أشهر من تاريخ التسجيل والدفع. للاستمرار تواصل مع الإدارة لتجديد الاشتراك، وتبقى المهارات المقبولة محفوظة.</p></section>}
         {a.stage === "withdrawn" && <section className="cp-card is-warn"><h2>الخدمة متوقفة</h2><p>تواصل مع الإدارة إن أردت العودة.</p></section>}
-        {a.stage === "failed" && <section className="cp-card is-warn"><h2>انتهت محاولات المقابلة</h2><p>استخدمت المحاولات الثلاث. يمكنك تجديد الاشتراك للحصول على مهلة جديدة و3 محاولات، وتبقى المهارات المقبولة.</p></section>}
+        {a.stage === "failed" && <section className="cp-card is-warn"><h2>انتهت محاولات المقابلة</h2><p>استُخدمت محاولتا المقابلة. للاستمرار يلزم تجديد الاشتراك، فتبدأ مهلة جديدة ومحاولتان جديدتان، وتبقى المهارات المقبولة.</p></section>}
 
         {a.stage === "fix" && !expired && <section className="cp-card is-warn"><h2>لديك ملاحظات على {ready.pending.length} من المهارات</h2><p>أعد رفع هذه المهارات فقط ثم اضغط «إرسال للمراجعة». باقي المهارات مقبولة ولا تحتاج شيئًا.</p></section>}
         {a.stage === "review" && <section className="cp-card"><h2>متطلباتك عند المقيّم</h2><p>أُرسلت للمراجعة. المراجعة خلال 5 أيام عمل، ويصلك بريد بالنتيجة.</p></section>}
@@ -265,7 +265,7 @@ function Intake({ a, post, onSaved, onError }: { a: Assessment; post: (b: Record
         <li>المعلومات المذكورة هنا هي المعتمدة للتواصل، والبريد المسجل هو وسيلة استلام التعديلات.</li>
         <li>المهلة لإنهاء المتطلبات 3 أشهر من تاريخ التسجيل والدفع، وبعدها يجب التسجيل من جديد.</li>
         <li>تُراجع المتطلبات ويُرد عليها خلال 5 أيام عمل، وترفع المهارات المطلوب تعديلها فقط.</li>
-        <li>بعد اعتماد المتطلبات تُجدول مقابلة مباشرة، وعدد محاولات المقابلة 3 مرات فقط.</li>
+        <li>بعد اعتماد المتطلبات تُجدول مقابلة مباشرة، وعدد محاولات المقابلة محاولتان فقط.</li>
         <li>جميع المعلومات سرية ويطلع عليها المشرف الإكلينيكي ومساعد المشرف فقط، وقد قرأت مدونة الأخلاقيات وألتزم بها.</li>
       </ul>
       <div className="cp-form">

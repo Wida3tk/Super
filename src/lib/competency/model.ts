@@ -3,14 +3,15 @@
  * separate from QASP-S/QBA supervision. Rules confirmed by the program owner
  * (2026-11-30):
  * - The service is open for 3 months from the payment date; after that, or
- *   after 3 interviews without a pass, the candidate renews.
+ *   after 2 interviews without a pass, the candidate renews (2 attempts per
+ *   fee, program owner 2026-11-30; it was 3 in the old form).
  * - Only supervisors the admin marks as evaluators can be linked; the admin
  *   links each candidate by hand.
  * - The candidate uploads 12 skills (videos, some with data sheets); the
  *   evaluator accepts each or returns it with a note. Only returned skills are
  *   uploaded again.
  * - Interview: 25 items in 7 domains, score 1 is the highest. Pass, fail or
- *   no-show; each uses one of the 3 attempts.
+ *   no-show; each uses one of the 2 attempts.
  * - After a pass the evaluator signs the QABA 15-hour verification form, then
  *   the clinical supervisor (always the one marked as clinical signer).
  * - The evaluator is credited with one assessment when the candidate passes,
@@ -24,7 +25,17 @@ export type SkillStatus = "missing" | "uploaded" | "submitted" | "ok" | "fix";
 export type Employment = "full_time" | "part_time" | "seeking";
 
 export const SERVICE_MONTHS = 3;
-export const MAX_INTERVIEWS = 3;
+export const MAX_INTERVIEWS = 2;
+/**
+ * The collection is shared with the supervisor workspace's competency scores
+ * (traineeId, scores, totalScore…). Only a document with a candidate email and
+ * a track is an ABAT competency assessment.
+ */
+export const isCandidateAssessment = (d: Record<string, unknown>) =>
+  typeof d.email === "string" && !!d.email && (d.track === "new" || d.track === "renewal") && typeof d.stage === "string";
+
+/** Arabic count of attempts: محاولة واحدة، محاولتان، 3 محاولات. */
+export const attemptsLabel = (n: number) => (n <= 0 ? "لا محاولات" : n === 1 ? "محاولة واحدة" : n === 2 ? "محاولتان" : n <= 10 ? `${n} محاولات` : `${n} محاولة`);
 export const REVIEW_WORKING_DAYS = 5;
 export const VIDEO_RETENTION_DAYS = 90;
 export const MAX_VIDEO_MB = 300;
@@ -78,7 +89,7 @@ export const STAGES: { key: Stage; label: string; who: string; tint: string }[] 
   { key: "upload", label: "رفع المتطلبات", who: "المتدرب: الإقرار والبيانات و12 مهارة", tint: "#eef3ff" },
   { key: "review", label: "مراجعة المقيّم", who: "المقيّم: خلال 5 أيام عمل", tint: "#f3f0ff" },
   { key: "fix", label: "تعديلات", who: "المتدرب: يعيد رفع المرفوض فقط", tint: "#fff4e0" },
-  { key: "interview", label: "المقابلة", who: "30 دقيقة، من 3 محاولات", tint: "#e0f2fe" },
+  { key: "interview", label: "المقابلة", who: "30 دقيقة، محاولتان", tint: "#e0f2fe" },
   { key: "sign", label: "توقيع المقيّم", who: "نموذج الـ 15 ساعة", tint: "#fce7f3" },
   { key: "clinical", label: "توقيع المشرف الإكلينيكي", who: "التوقيع الثاني", tint: "#fae8ff" },
   { key: "done", label: "مكتمل", who: "النموذج الموقّع جاهز", tint: "#e7f7ef" },

@@ -1,7 +1,7 @@
 export const runtime = "nodejs";
 
 import { NextRequest, NextResponse } from "next/server";
-import { ATTESTATIONS, INTERVIEW_ITEM_COUNT, SCORES, afterInterview, applyReview, credentialValid, interviewsUsed, MAX_INTERVIEWS, type Interview, type Signature } from "@/lib/competency/model";
+import { attemptsLabel, ATTESTATIONS, INTERVIEW_ITEM_COUNT, SCORES, afterInterview, applyReview, credentialValid, interviewsUsed, MAX_INTERVIEWS, type Interview, type Signature } from "@/lib/competency/model";
 import { creditFor } from "@/lib/competency/credit";
 import { syncInterviewEvent } from "@/lib/competency/calendar";
 import { adminDb } from "@/lib/firebase/admin";
@@ -100,8 +100,8 @@ export async function POST(req: NextRequest) {
     await notify(result === "pass"
       ? { to: a.email, subject: "اجتياز مقابلة تقييم الكفاءة", greeting: `مبارك ${a.name}`, lines: ["تم اجتياز المقابلة بنجاح.", "يصل نموذج الـ 15 ساعة الموقّع بعد اكتمال التوقيع."], action: { label: "فتح صفحة الخدمة", path: candidatePath } }
       : next.stage === "failed"
-        ? { to: a.email, subject: "نتيجة مقابلة تقييم الكفاءة", greeting: `مرحبًا ${a.name}`, lines: ["انتهت محاولات المقابلة الثلاث.", "للاستمرار يلزم تجديد الاشتراك، ويمكن التواصل مع سلوكيرا للترتيب."] }
-        : { to: a.email, subject: "نتيجة مقابلة تقييم الكفاءة", greeting: `مرحبًا ${a.name}`, lines: [result === "absent" ? "لم تُعقد المقابلة لعدم الحضور، واحتُسبت محاولة." : "لم يتم اجتياز المقابلة هذه المرة، وملاحظات المقيّم في صفحة الخدمة.", `المتبقي: ${left} من ${MAX_INTERVIEWS} محاولات، ويمكن حجز موعد جديد من صفحة الخدمة.`], action: { label: "فتح صفحة الخدمة", path: candidatePath } });
+        ? { to: a.email, subject: "نتيجة مقابلة تقييم الكفاءة", greeting: `مرحبًا ${a.name}`, lines: ["انتهت محاولتا المقابلة.", "للاستمرار يلزم تجديد الاشتراك، ويمكن التواصل مع سلوكيرا للترتيب."] }
+        : { to: a.email, subject: "نتيجة مقابلة تقييم الكفاءة", greeting: `مرحبًا ${a.name}`, lines: [result === "absent" ? "لم تُعقد المقابلة لعدم الحضور، واحتُسبت محاولة." : "لم يتم اجتياز المقابلة هذه المرة، وملاحظات المقيّم في صفحة الخدمة.", `المتبقي: ${attemptsLabel(left)}، ويمكن حجز موعد جديد من صفحة الخدمة.`], action: { label: "فتح صفحة الخدمة", path: candidatePath } });
     return NextResponse.json({ success: true, stage: next.stage });
   }
 

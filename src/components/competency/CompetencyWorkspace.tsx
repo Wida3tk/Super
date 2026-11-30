@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ATTESTATIONS, INTERVIEW_DOMAINS, INTERVIEW_ITEM_COUNT, MAX_INTERVIEWS, REVIEW_WORKING_DAYS, SCORES, TRACK_LABEL,
+  ATTESTATIONS, attemptsLabel, INTERVIEW_DOMAINS, INTERVIEW_ITEM_COUNT, MAX_INTERVIEWS, REVIEW_WORKING_DAYS, SCORES, TRACK_LABEL,
   credentialValid, daysLeft, interviewsUsed, isExpired, requiredDocuments, skillList, workingDaysSince, type Assessment,
 } from "@/lib/competency/model";
 import { ChatThread } from "@/components/messages/Chat";
@@ -258,7 +258,7 @@ function InterviewPanel({ a }: { a: Assessment }) {
           <button type="button" className="is-fail" aria-pressed={result === "fail"} onClick={() => setResult("fail")}>عدم اجتياز</button>
           <button type="button" className="is-absent" aria-pressed={result === "absent"} onClick={() => setResult("absent")}>لم يحضر</button>
         </div>
-        <p>{result === "pass" ? "ينتقل إلى توقيع نموذج الـ 15 ساعة، ويُحسب لك التقييم." : result === "fail" ? (attempt >= MAX_INTERVIEWS ? "هذه المحاولة الأخيرة: تُغلق الخدمة حتى يجدد، ويُحسب لك التقييم." : `تُحفظ الدرجات والتعليقات، ويبقى له ${MAX_INTERVIEWS - attempt} محاولات.`) : result === "absent" ? `تُحتسب محاولة (${attempt} من ${MAX_INTERVIEWS}).` : "اختر النتيجة بعد الجلسة."}</p>
+        <p>{result === "pass" ? "ينتقل إلى توقيع نموذج الـ 15 ساعة، ويُحسب لك التقييم." : result === "fail" ? (attempt >= MAX_INTERVIEWS ? "هذه المحاولة الأخيرة: تُغلق الخدمة حتى يجدد، ويُحسب لك التقييم." : `تُحفظ الدرجات والتعليقات، ويبقى للمتدرب ${attemptsLabel(MAX_INTERVIEWS - attempt)}.`) : result === "absent" ? `تُحتسب محاولة (${attempt} من ${MAX_INTERVIEWS}).` : "اختر النتيجة بعد الجلسة."}</p>
         {msg && <p className={msg.ok ? "ca-notice is-ok" : "ca-error"} role="status">{msg.text}</p>}
         <button type="button" className="ca-btn-sm is-primary" disabled={busy || !result || (result !== "absent" && filled < INTERVIEW_ITEM_COUNT)} onClick={record} style={{ justifySelf: "start" }}>{busy ? "جارٍ الحفظ…" : "حفظ النتيجة"}</button>
       </section>

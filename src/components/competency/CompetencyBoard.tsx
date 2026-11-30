@@ -5,7 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import UiIcon from "@/components/ui/UiIcon";
 import {
-  MAX_INTERVIEWS, STAGES, TRACK_LABEL, alertsOf, boardStage, credentialValid, daysLeft, deadlineOf, interviewsUsed,
+  MAX_INTERVIEWS, STAGES, attemptsLabel, TRACK_LABEL, alertsOf, boardStage, credentialValid, daysLeft, deadlineOf, interviewsUsed,
   isExpired, reachedInterview, readiness, skillList, type Alert, type Assessment, type Stage,
 } from "@/lib/competency/model";
 import "@/styles/competency.css";
@@ -151,7 +151,7 @@ export default function CompetencyBoard({ locale, assessments, supervisors, driv
       <div className="ca-split">
         <section className="ca-panel" aria-label="مغلقة">
           <h3>انتهت المهلة أو المحاولات أو انسحب <em className="is-bad">{rows.filter((r) => r.column === "closed").length}</em></h3>
-          <p>يعود المتدرب منها بتجديد الاشتراك: مهلة 3 أشهر جديدة و{MAX_INTERVIEWS} محاولات. المهارات المقبولة تبقى مقبولة.</p>
+          <p>يعود المتدرب منها بتجديد الاشتراك: مهلة 3 أشهر جديدة و{attemptsLabel(MAX_INTERVIEWS)}. المهارات المقبولة تبقى مقبولة.</p>
           {closed.length === 0 ? <p className="ca-dim">لا أحد هنا.</p> : closed.map(({ a }) => (
             <div key={a.id} className="ca-row">
               <span><b>{a.name}</b><small>{a.stage === "failed" ? `لم يجتز ${MAX_INTERVIEWS} مقابلات` : a.stage === "withdrawn" ? "انسحب" : `انتهت المهلة في ${deadlineOf(a)}`} · {a.evaluatorId ? names.get(a.evaluatorId) : "بلا مقيّم"}</small></span>
