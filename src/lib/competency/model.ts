@@ -128,7 +128,7 @@ export interface Assessment {
   submittedAt?: string | null;
   reviewDueFrom?: string | null;
   interviews?: Interview[];
-  nextInterview?: { at: string; link?: string | null; slotId?: string | null } | null;
+  nextInterview?: { at: string; link?: string | null; slotId?: string | null; calendarEventId?: string | null } | null;
   verification?: { periodStart?: string; periodEnd?: string; evaluator?: Signature; clinical?: Signature };
   credited?: { evaluatorId: string; month: string; reason: string } | null;
   completedAt?: string | null;

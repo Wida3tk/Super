@@ -6,6 +6,7 @@ import { FieldPath } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { hoursUntil, interviewsUsed, isExpired, MAX_INTERVIEWS, MAX_VIDEO_MB, RESCHEDULE_HOURS, readiness, requiredDocuments, skillList, skillReady, type Assessment, type Employment, type SkillState } from "@/lib/competency/model";
 import { col, currentCandidateAssessment, log, notify, supervisorById } from "@/lib/competency/server";
+import { syncInterviewEvent } from "@/lib/competency/calendar";
 import { deleteFile, driveClient, ensureCandidateFolder, startUpload, verifyUpload } from "@/lib/competency/drive";
 
 const clean = (v: unknown, max = 200) => String(v ?? "").trim().slice(0, max);
@@ -126,11 +127,14 @@ export async function POST(req: NextRequest) {
       const previous = current?.slotId && current.slotId !== slotRef.id ? adminDb.collection("competencySlots").doc(current.slotId) : null;
       if (previous) tx.update(previous, { bookedBy: null, updatedAt: now });
       tx.update(slotRef, { bookedBy: a.id, bookedAt: now });
-      tx.update(ref, { nextInterview: { at: slot.at, link: evaluator?.competencyMeetLink || null, slotId: slotRef.id }, updatedAt: now });
+      tx.update(ref, { nextInterview: { at: slot.at, link: evaluator?.competencyMeetLink || current?.link || null, slotId: slotRef.id, calendarEventId: current?.calendarEventId || null }, updatedAt: now });
       return current?.at ? `MOVED:${slot.at}` : `BOOKED:${slot.at}`;
     });
     if (!result.includes(":")) return NextResponse.json({ error: result }, { status: 409 });
     const [kind, at] = [result.split(":")[0], result.slice(result.indexOf(":") + 1)];
+    // The evaluator's Google Calendar: a new invitation, or the same event moved.
+    const event = await syncInterviewEvent({ assessmentId: a.id, candidateName: a.name, candidateEmail: a.email, evaluatorName: String(evaluator?.name || ""), evaluatorEmail: evaluator?.email, at, existingEventId: a.nextInterview?.calendarEventId });
+    if (event) await ref.update({ "nextInterview.calendarEventId": event.eventId, ...(!evaluator?.competencyMeetLink && event.meetLink ? { "nextInterview.link": event.meetLink } : {}) });
     await log(a.id, kind === "MOVED" ? "interview_moved" : "interview_booked", a.email, { at });
     if (evaluator) await notify({
       to: evaluator.email, subject: `${kind === "MOVED" ? "تغيير موعد" : "حجز"} مقابلة تقييم الكفاءة: ${a.name}`, greeting: `مرحباً ${evaluator.name}`,
