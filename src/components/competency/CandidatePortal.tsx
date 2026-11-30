@@ -213,7 +213,7 @@ function Booking({ a, slots, onDone, onError }: { a: Assessment; slots: { id: st
       {booked && !changing ? (
         <>
           <p>موعدك: <b>{dayName(booked.at)} الساعة {booked.at.slice(11)}</b> (بتوقيت السعودية).{booked.link && <> <a href={booked.link} target="_blank" rel="noreferrer">رابط الاجتماع</a></>}</p>
-          {canMove && slots.length > 0 && <button type="button" className="cp-btn" style={{ background: "#fff", color: "#9d174d", border: "1px solid #f9a8d4" }} onClick={() => setChanging(true)}>تغيير الموعد</button>}
+          {canMove && slots.length > 0 && <button type="button" className="cp-btn is-outline" onClick={() => setChanging(true)}>تغيير الموعد</button>}
           {!canMove && <p style={{ fontSize: 12.5 }}>لتغيير الموعد الآن تواصل مع المقيّم من المحادثة.</p>}
         </>
       ) : slots.length === 0 ? (
@@ -256,7 +256,7 @@ function Intake({ a, post, onSaved, onError }: { a: Assessment; post: (b: Record
     onSaved();
   }
   if (!open) return (
-    <section className="cp-card is-ok"><h2>الإقرار والبيانات ✓</h2><p>{i.nameAr} · {i.nameEn} · {i.employment ? EMPLOYMENT_LABEL[i.employment] : ""}</p><button type="button" className="cp-btn" style={{ background: "#fff", color: "#9d174d", border: "1px solid #f9a8d4" }} onClick={() => setOpen(true)}>تعديل</button></section>
+    <section className="cp-card is-ok"><h2>الإقرار والبيانات ✓</h2><p>{i.nameAr} · {i.nameEn} · {i.employment ? EMPLOYMENT_LABEL[i.employment] : ""}</p><button type="button" className="cp-btn is-outline" onClick={() => setOpen(true)}>تعديل</button></section>
   );
   return (
     <form className="cp-card" onSubmit={save} aria-label="الإقرار والبيانات">
