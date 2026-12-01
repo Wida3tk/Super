@@ -5,6 +5,7 @@ import { adminDb } from "@/lib/firebase/admin";
 import { getAuthenticatedSupervisor, getAuthenticatedTrainee, requireAdmin } from "@/lib/auth/serverAuth";
 import { sendNewMessageEmail } from "@/lib/email/emailService";
 import { currentCandidateAssessment } from "@/lib/competency/server";
+import { COMPETENCY_COLLECTION } from "@/lib/competency/model";
 import {
   ROLE_LABEL, accessFor, cleanMessage, conversationId, parseConversationId, participants,
   type Access, type ChatMessage, type ChatRole, type ConversationSummary, type ParsedConversation,
@@ -38,7 +39,7 @@ export async function resolveActor(as: unknown): Promise<Actor | null> {
 async function people(parsed: ParsedConversation) {
   // A competency thread: the candidate is the assessment, the supervisor is its current evaluator.
   if (parsed.kind === "ce") {
-    const doc = parsed.assessmentId ? await adminDb.collection("competencyAssessments").doc(parsed.assessmentId).get() : null;
+    const doc = parsed.assessmentId ? await adminDb.collection(COMPETENCY_COLLECTION).doc(parsed.assessmentId).get() : null;
     const assessment = doc?.exists ? ({ id: doc.id, ...doc.data() } as Record<string, any>) : null;
     const evaluator = assessment?.evaluatorId ? await adminDb.collection("supervisors").doc(String(assessment.evaluatorId)).get() : null;
     return { trainee: null, assessment, supervisor: evaluator?.exists ? ({ id: evaluator.id, ...evaluator.data() } as Record<string, any>) : null };
@@ -126,7 +127,7 @@ export async function listConversations(actor: Actor): Promise<ConversationSumma
     }
     // Competency candidates linked to this evaluator, while their assessment is open.
     if (me.data()?.competencyEvaluator === true) {
-      const assessments = await adminDb.collection("competencyAssessments").where("evaluatorId", "==", actor.id).get();
+      const assessments = await adminDb.collection(COMPETENCY_COLLECTION).where("evaluatorId", "==", actor.id).get();
       const open = assessments.docs.filter((d) => !["done", "withdrawn", "failed"].includes(String(d.data().stage)));
       const threads = await Promise.all(open.map((d) => conversations().doc(conversationId("ce", { assessmentId: d.id })).get()));
       open.forEach((d, i) => list.push(summary(threads[i].id, threads[i].data(), parseConversationId(threads[i].id)!, "supervisor", "write", { trainee: d.data().name, supervisor: me.data()?.name })));
@@ -135,7 +136,7 @@ export async function listConversations(actor: Actor): Promise<ConversationSumma
   }
   if (actor.role === "candidate") {
     const id = conversationId("ce", { assessmentId: actor.id });
-    const [doc, assessment] = await Promise.all([conversations().doc(id).get(), adminDb.collection("competencyAssessments").doc(actor.id).get()]);
+    const [doc, assessment] = await Promise.all([conversations().doc(id).get(), adminDb.collection(COMPETENCY_COLLECTION).doc(actor.id).get()]);
     const evaluator = assessment.data()?.evaluatorId ? await adminDb.collection("supervisors").doc(String(assessment.data()!.evaluatorId)).get() : null;
     return [summary(id, doc.data(), parseConversationId(id)!, "candidate", "write", { trainee: actor.name, supervisor: evaluator?.data()?.name })];
   }
@@ -168,7 +169,7 @@ export async function unreadCount(actor: Actor) {
       else if (parsed.supervisorId === actor.id) total += n;
     }
     if (competency.length) {
-      const docs = await Promise.all(competency.map((c) => adminDb.collection("competencyAssessments").doc(c.id).get()));
+      const docs = await Promise.all(competency.map((c) => adminDb.collection(COMPETENCY_COLLECTION).doc(c.id).get()));
       docs.forEach((d, i) => { if (d.data()?.evaluatorId === actor.id) total += competency[i].n; });
     }
     return total;

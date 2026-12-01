@@ -3,9 +3,9 @@ import "server-only";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { getAuthenticatedSupervisor, getSessionUser, requireAdmin } from "@/lib/auth/serverAuth";
 import { sendCompetencyEmail } from "@/lib/email/emailService";
-import type { Assessment } from "./model";
+import { COMPETENCY_COLLECTION, type Assessment } from "./model";
 
-export const COLLECTION = "competencyAssessments";
+export const COLLECTION = COMPETENCY_COLLECTION;
 export const col = () => adminDb.collection(COLLECTION);
 
 export type Role = "admin" | "evaluator" | "clinical" | "candidate";
