@@ -1,12 +1,14 @@
 // Copy every Firestore document into the Postgres document store (app.docs) and verify the copy.
 //
 //   node scripts/firestore-to-postgres.cjs count    documents per collection (cheap: aggregation)
-//   node scripts/firestore-to-postgres.cjs copy     copy everything, then verify
-//   node scripts/firestore-to-postgres.cjs verify   compare Postgres with a fresh Firestore read
+//   node scripts/firestore-to-postgres.cjs copy     copy everything, then compare Postgres with what was read
+//   node scripts/firestore-to-postgres.cjs verify   read Firestore again and compare with Postgres
+//   node scripts/firestore-to-postgres.cjs auto     after a build: copy once when src/lib/db/store.json asks
 //
 // Firestore: FIREBASE_PROJECT_ID / FIREBASE_CLIENT_EMAIL / FIREBASE_PRIVATE_KEY(_BASE64),
-// or FIRESTORE_EMULATOR_HOST. Postgres: DATABASE_URL (a direct or session connection).
+// or FIRESTORE_EMULATOR_HOST. Postgres: DATABASE_URL.
 // Each Firestore document costs one read; `copy` reads each document once.
+const fs = require("fs");
 const path = require("path");
 const r = (m) => require(require.resolve(m, { paths: [path.join(__dirname, "..")] }));
 const { initializeApp, cert } = r("firebase-admin/app");
@@ -24,6 +26,8 @@ function firestore() {
   const app = initializeApp({ credential: cert({ projectId: process.env.FIREBASE_PROJECT_ID, clientEmail: process.env.FIREBASE_CLIENT_EMAIL, privateKey: key }) });
   return getFirestore(app, process.env.FIRESTORE_DATABASE || "default");
 }
+
+const pgPool = () => new Pool({ connectionString: process.env.DATABASE_URL, ssl: /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL || "") ? false : { rejectUnauthorized: false } });
 
 const problems = [];
 function encode(value, where) {
@@ -64,54 +68,111 @@ async function* everything(db) {
   }
 }
 
-(async () => {
-  const mode = process.argv[2];
-  if (!["count", "copy", "verify"].includes(mode)) throw new Error("mode: count | copy | verify");
-  const db = firestore();
-  if (mode === "count") {
-    let total = 0;
-    for (const col of await db.listCollections()) { const n = (await col.count().get()).data().count; total += n; console.log(col.id.padEnd(32), n); }
-    console.log("TOTAL top-level documents:", total, "(+ subcollections:", Object.entries(SUBCOLLECTIONS).map(([c, s]) => `${c}/${s}`).join(", "), ")");
-    return;
-  }
-  const pool = new Pool({ connectionString: process.env.DATABASE_URL, ssl: /localhost|127\.0\.0\.1/.test(process.env.DATABASE_URL || "") ? false : { rejectUnauthorized: false } });
-  // The schema lives with the store; read it from there so the two never drift.
-  const SCHEMA_SQL = /SCHEMA_SQL = `([\s\S]*?)`;/.exec(require("fs").readFileSync(path.join(__dirname, "..", "src/lib/db/pgStore.ts"), "utf8"))[1];
-  await pool.query(SCHEMA_SQL);
+async function ensureSchema(pool) {
+  // Production connects as a role that cannot own tables, so create them only when missing.
+  const { rows } = await pool.query(`SELECT to_regclass('app.docs') AS docs, to_regclass('app.settings') AS settings`);
+  if (rows[0].docs && rows[0].settings) return;
+  const sql = /SCHEMA_SQL = `([\s\S]*?)`;/.exec(fs.readFileSync(path.join(__dirname, "..", "src/lib/db/pgStore.ts"), "utf8"))[1];
+  await pool.query(sql);
+}
+
+async function count(db) {
+  let total = 0;
+  for (const col of await db.listCollections()) { const n = (await col.count().get()).data().count; total += n; console.log(col.id.padEnd(32), n); }
+  console.log("TOTAL top-level documents:", total, "(+ subcollections", Object.entries(SUBCOLLECTIONS).map(([c, s]) => `${c}/${s}`).join(", "), ")");
+}
+
+/** Copy (or, for `verify`, only read) everything, then compare every Postgres row with what Firestore returned. */
+async function transfer(db, pool, write) {
+  await ensureSchema(pool);
   const counts = {};
-  const seen = new Set();
-  let n = 0, mismatched = 0;
+  const read = new Map();
   const pending = [];
   const flush = async () => {
     if (!pending.length) return;
     const rows = pending.splice(0);
-    const v = [], p = [];
-    rows.forEach((row, i) => { v.push(`($${i * 6 + 1}, $${i * 6 + 2}, $${i * 6 + 3}, $${i * 6 + 4}::jsonb, $${i * 6 + 4}::json, $${i * 6 + 5}, $${i * 6 + 6})`); p.push(...row); });
-    await pool.query(`INSERT INTO app.docs (path, parent, id, data, doc, create_time, update_time) VALUES ${v.join(",")}
-      ON CONFLICT (path) DO UPDATE SET data = EXCLUDED.data, doc = EXCLUDED.doc, create_time = EXCLUDED.create_time, update_time = EXCLUDED.update_time`, p);
+    const values = [], params = [];
+    rows.forEach((row, i) => {
+      const b = i * 6;
+      values.push(`($${b + 1}, $${b + 2}, $${b + 3}, $${b + 4}::jsonb, $${b + 4}::json, $${b + 5}, $${b + 6})`);
+      params.push(...row);
+    });
+    await pool.query(`INSERT INTO app.docs (path, parent, id, data, doc, create_time, update_time) VALUES ${values.join(",")}
+      ON CONFLICT (path) DO UPDATE SET data = EXCLUDED.data, doc = EXCLUDED.doc, create_time = EXCLUDED.create_time, update_time = EXCLUDED.update_time`, params);
   };
   for await (const d of everything(db)) {
     const parent = d.ref.parent.path;
-    const top = d.ref.path.split("/")[0];
-    counts[parent.includes("/") ? `${top}/*/${d.ref.parent.id}` : parent] = (counts[parent.includes("/") ? `${top}/*/${d.ref.parent.id}` : parent] || 0) + 1;
-    seen.add(d.ref.path);
+    const key = parent.includes("/") ? `${parent.split("/")[0]}/*/${d.ref.parent.id}` : parent;
+    counts[key] = (counts[key] || 0) + 1;
     const data = encode(d.data(), d.ref.path);
-    n++;
-    if (mode === "copy") {
+    read.set(d.ref.path, stable(data));
+    if (write) {
       pending.push([d.ref.path, parent, d.id, JSON.stringify(data), d.createTime.toDate(), d.updateTime.toDate()]);
       if (pending.length >= 200) await flush();
-    } else {
-      const { rows } = await pool.query(`SELECT data FROM app.docs WHERE path = $1`, [d.ref.path]);
-      if (!rows.length || stable(rows[0].data) !== stable(data)) { mismatched++; if (mismatched <= 20) console.log("MISMATCH", d.ref.path); }
     }
-    if (n % 1000 === 0) console.log("…", n);
+    if (read.size % 1000 === 0) console.log("…", read.size);
   }
   await flush();
-  const { rows } = await pool.query(`SELECT path FROM app.docs`);
-  const extra = rows.filter((x) => !seen.has(x.path)).map((x) => x.path);
-  console.log(JSON.stringify(counts, null, 1));
-  console.log(`documents read: ${n} | in postgres: ${rows.length} | only in postgres: ${extra.length}${extra.length ? " e.g. " + extra.slice(0, 5).join(", ") : ""} | mismatched: ${mismatched}`);
-  if (problems.length) { console.log("VALUE PROBLEMS:", problems.length); problems.slice(0, 20).forEach((p) => console.log("  ", p)); }
-  await pool.end();
-  if (mismatched || problems.length) process.exitCode = 1;
-})().catch((e) => { console.error("ERR", e.message); process.exit(1); });
+  const { rows } = await pool.query(`SELECT path, data FROM app.docs`);
+  const inPg = new Map(rows.map((row) => [row.path, stable(row.data)]));
+  let mismatched = 0;
+  const mismatchedPaths = [];
+  for (const [p, json] of read) if (inPg.get(p) !== json) { mismatched++; if (mismatchedPaths.length < 20) mismatchedPaths.push(p); }
+  const onlyInPostgres = rows.filter((row) => !read.has(row.path)).map((row) => row.path);
+  return { read: read.size, inPostgres: rows.length, onlyInPostgres: onlyInPostgres.length, onlyInPostgresSample: onlyInPostgres.slice(0, 20), mismatched, mismatchedPaths, problems: problems.slice(0, 50), counts };
+}
+
+function report(result) {
+  console.log(JSON.stringify(result.counts, null, 1));
+  console.log(`documents read: ${result.read} | in postgres: ${result.inPostgres} | only in postgres: ${result.onlyInPostgres} | mismatched: ${result.mismatched}`);
+  result.mismatchedPaths.forEach((p) => console.log("MISMATCH", p));
+  if (result.problems.length) { console.log("VALUE PROBLEMS:", result.problems.length); result.problems.forEach((p) => console.log("  ", p)); }
+}
+
+// `auto` runs after `next build`: it copies once when store.json's migrateOnBuild holds a
+// token not yet recorded as done, writes the result to app.settings, and never fails the build.
+async function auto() {
+  const config = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "src/lib/db/store.json"), "utf8"));
+  const token = config.migrateOnBuild;
+  if (!process.env.DATABASE_URL || (process.env.VERCEL && process.env.VERCEL_ENV !== "production")) { console.log("[db-move] skipped"); return; }
+  const pool = pgPool();
+  try {
+    await ensureSchema(pool);
+    // Record that this build reached the database, so the connection can be checked from Supabase.
+    await pool.query(`INSERT INTO app.settings (key, value, updated_at) VALUES ('lastBuildConnection', $1::jsonb, now())
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify({ at: new Date().toISOString(), commit: process.env.VERCEL_GIT_COMMIT_SHA || null })]);
+    if (!token) { console.log("[db-move] connection ok; no copy requested"); return; }
+    const done = await pool.query(`SELECT value FROM app.settings WHERE key = 'migration'`);
+    if (done.rows[0] && done.rows[0].value.token === token && done.rows[0].value.ok) { console.log("[db-move] already done for", token); return; }
+    const started = new Date().toISOString();
+    let result;
+    try {
+      const r = await transfer(firestore(), pool, true);
+      result = { token, ok: r.read > 0 && !r.mismatched && !r.problems.length, started, finished: new Date().toISOString(), ...r };
+      report(r);
+    } catch (e) {
+      result = { token, ok: false, started, finished: new Date().toISOString(), error: String((e && e.message) || e) };
+    }
+    await pool.query(`INSERT INTO app.settings (key, value, updated_at) VALUES ('migration', $1::jsonb, now())
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(result)]);
+    console.log("[db-move]", result.ok ? "OK" : "FAILED", JSON.stringify({ read: result.read, mismatched: result.mismatched, error: result.error }));
+  } catch (e) {
+    console.log("[db-move] could not run:", e.message);
+  } finally {
+    await pool.end().catch(() => {});
+  }
+}
+
+(async () => {
+  const mode = process.argv[2];
+  if (mode === "auto") return auto();
+  if (!["count", "copy", "verify"].includes(mode)) throw new Error("mode: count | copy | verify | auto");
+  const db = firestore();
+  if (mode === "count") return count(db);
+  const pool = pgPool();
+  try {
+    const result = await transfer(db, pool, mode === "copy");
+    report(result);
+    if (result.mismatched || result.problems.length) process.exitCode = 1;
+  } finally { await pool.end(); }
+})().catch((e) => { console.error("ERR", e.message); process.exit(process.argv[2] === "auto" ? 0 : 1); });

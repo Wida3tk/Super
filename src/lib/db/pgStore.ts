@@ -544,6 +544,8 @@ ALTER TABLE app.docs ADD COLUMN IF NOT EXISTS doc json;
 CREATE INDEX IF NOT EXISTS docs_parent_id ON app.docs (parent, id COLLATE "C");
 CREATE INDEX IF NOT EXISTS docs_data ON app.docs USING gin (data jsonb_path_ops);
 ALTER TABLE app.docs ENABLE ROW LEVEL SECURITY;
+CREATE TABLE IF NOT EXISTS app.settings (key text PRIMARY KEY, value jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
+ALTER TABLE app.settings ENABLE ROW LEVEL SECURITY;
 `;
 
 let shared: PgStore | null = null;

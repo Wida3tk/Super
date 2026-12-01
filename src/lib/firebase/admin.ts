@@ -1,5 +1,6 @@
 import type { App } from 'firebase-admin/app';
 import { pgStore } from '@/lib/db/pgStore';
+import storeConfig from '@/lib/db/store.json';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 
@@ -37,9 +38,12 @@ function getAdminApp(): App {
 
 const adminApp = getAdminApp();
 
-// With DATABASE_URL set, documents live in Postgres behind the same API;
-// removing it switches back to Firestore.
-export const adminDb: ReturnType<typeof getFirestore> = process.env.DATABASE_URL
+// Documents live in Postgres (same API) when src/lib/db/store.json says
+// "postgres" and DATABASE_URL is set. DOCUMENT_STORE=firestore|postgres in the
+// environment overrides the file, so a rollback needs no code change.
+const wanted = (process.env.DOCUMENT_STORE || storeConfig.active || 'firestore').trim();
+export const documentStore: 'postgres' | 'firestore' = wanted === 'postgres' && process.env.DATABASE_URL ? 'postgres' : 'firestore';
+export const adminDb: ReturnType<typeof getFirestore> = documentStore === 'postgres'
   ? (pgStore() as unknown as ReturnType<typeof getFirestore>)
   : getFirestore(adminApp, 'default');
 export const adminAuth = getAuth(adminApp);
