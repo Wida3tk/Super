@@ -169,7 +169,7 @@ export async function unreadCount(actor: Actor) {
       else if (parsed.supervisorId === actor.id) total += n;
     }
     if (competency.length) {
-      const docs = await Promise.all(competency.map((c) => adminDb.collection("competencyAssessments").doc(c.id).get()));
+      const docs = await Promise.all(competency.map((c) => adminDb.collection(COMPETENCY_COLLECTION).doc(c.id).get()));
       docs.forEach((d, i) => { if (d.data()?.evaluatorId === actor.id) total += competency[i].n; });
     }
     return total;
