@@ -1,4 +1,5 @@
 import { adminDb } from "@/lib/firebase/admin";
+import { COMPETENCY_COLLECTION } from "@/lib/competency/model";
 import { getAuthenticatedSupervisor } from "@/lib/auth/serverAuth";
 import { redirect } from "next/navigation";
 import { traineeRules } from "@/lib/qaba/compliance";
@@ -137,9 +138,9 @@ export default async function SupervisorDashboardPage({ params, searchParams }: 
   let competency: Record<string, unknown>[] = [];
   if (competencyRoles.evaluator || competencyRoles.clinical) {
     const [mine, waiting, signed] = await Promise.all([
-      competencyRoles.evaluator ? adminDb.collection("competencyAssessments").where("evaluatorId", "==", supervisor.id).get() : null,
-      competencyRoles.clinical ? adminDb.collection("competencyAssessments").where("stage", "==", "clinical").get() : null,
-      competencyRoles.clinical ? adminDb.collection("competencyAssessments").where("verification.clinical.by", "==", supervisor.id).limit(30).get() : null,
+      competencyRoles.evaluator ? adminDb.collection(COMPETENCY_COLLECTION).where("evaluatorId", "==", supervisor.id).get() : null,
+      competencyRoles.clinical ? adminDb.collection(COMPETENCY_COLLECTION).where("stage", "==", "clinical").get() : null,
+      competencyRoles.clinical ? adminDb.collection(COMPETENCY_COLLECTION).where("verification.clinical.by", "==", supervisor.id).limit(30).get() : null,
     ]);
     const byId = new Map<string, Record<string, unknown>>();
     for (const snap of [mine, waiting, signed]) snap?.docs.forEach((d) => byId.set(d.id, { id: d.id, ...d.data() }));
