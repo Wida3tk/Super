@@ -25,6 +25,8 @@ export type SkillStatus = "missing" | "uploaded" | "submitted" | "ok" | "fix";
 export type Employment = "full_time" | "part_time" | "seeking";
 
 export const SERVICE_MONTHS = 3;
+/** ABAT competency candidates. Kept apart from competencyAssessments, which holds the supervisor workspace's competency scores. */
+export const COMPETENCY_COLLECTION = "competencyCandidates";
 export const MAX_INTERVIEWS = 2;
 /**
  * The collection is shared with the supervisor workspace's competency scores

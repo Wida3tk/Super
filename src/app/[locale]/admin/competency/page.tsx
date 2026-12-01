@@ -4,14 +4,14 @@ import CompetencyBoard, { type BoardEvaluator } from "@/components/competency/Co
 import { requireAdmin } from "@/lib/auth/serverAuth";
 import { adminDb } from "@/lib/firebase/admin";
 import { COMPETENCY_DRIVE_ID, driveStatus } from "@/lib/competency/drive";
-import { isCandidateAssessment, type Assessment } from "@/lib/competency/model";
+import { COMPETENCY_COLLECTION, isCandidateAssessment, type Assessment } from "@/lib/competency/model";
 
 /** «تقييم الكفاءة»: every ABAT competency candidate by stage, and who may evaluate. */
 export default async function CompetencyPage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   if (!(await requireAdmin())) redirect(`/${locale}/login?portal=admin`);
   const [assessmentsSnap, supervisorsSnap, drive] = await Promise.all([
-    adminDb.collection("competencyAssessments").get(),
+    adminDb.collection(COMPETENCY_COLLECTION).get(),
     adminDb.collection("supervisors").select("name", "email", "isActive", "isDemo", "accountType", "competencyEvaluator", "clinicalSigner", "credentialType", "credentialNumber", "credentialExpiresAt").get(),
     driveStatus(),
   ]);

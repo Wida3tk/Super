@@ -1,6 +1,7 @@
 export const dynamic = "force-dynamic";
 
 import { NextRequest, NextResponse } from "next/server";
+import { COMPETENCY_COLLECTION } from "@/lib/competency/model";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { withDeadline } from "@/lib/asyncDeadline";
 import { ASSISTANT_ROLE, validAssistantScope } from "@/lib/auth/assistantPolicy";
@@ -71,7 +72,7 @@ export async function POST(request: NextRequest) {
           .limit(1)
           .get(), 8000);
         if (!trainee.empty) role = "trainee";
-        else if (!(await withDeadline(adminDb.collection("competencyAssessments").where("email", "==", email).limit(1).get(), 8000)).empty) role = "candidate";
+        else if (!(await withDeadline(adminDb.collection(COMPETENCY_COLLECTION).where("email", "==", email).limit(1).get(), 8000)).empty) role = "candidate";
         else if ((await withDeadline(adminDb.collection("clients").doc(decoded.uid).get(), 8000)).exists) role = "client";
       }
     }
