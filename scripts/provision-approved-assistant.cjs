@@ -68,6 +68,7 @@ async function main() {
 module.exports = { provision };
 if (require.main === module) main().catch(error => {
   // Avoid printing SDK errors that may contain credentials or reset links.
+  // Logged, not fatal: a Firestore outage or exhausted quota must not block a deploy.
+  // The marker document keeps the provisioning idempotent, so the next build retries it.
   console.error('Approved assistant provisioning failed:', /^[A-Z_0-9]+$/.test(error.message) ? error.message : error.code || 'PROVISIONING_FAILED');
-  process.exitCode = 1;
 });
