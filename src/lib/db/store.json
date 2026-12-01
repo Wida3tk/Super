@@ -1,0 +1,4 @@
+{
+  "active": "firestore",
+  "migrateOnBuild": false
+}
