@@ -4,8 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MESSAGE_MAX, ROLE_LABEL, type ChatMessage, type ChatRole, type ConversationSummary } from "@/lib/messages/model";
 import "@/styles/chat.css";
 
-const THREAD_POLL = 8000;
-const LIST_POLL = 30000;
+const THREAD_POLL = 15000;
+const LIST_POLL = 60000;
 
 const ERRORS: Record<string, string> = {
   EMPTY: "اكتب رسالة أولًا.",
@@ -67,21 +67,31 @@ export function ChatThread({ as, id, title, subtitle, onRead, onBack, compact }:
   const onReadRef = useRef(onRead);
   useEffect(() => { onReadRef.current = onRead; }, [onRead]);
 
+  // Newest message already on screen; polls ask only for what came after it.
+  const newest = useRef<string | null>(null);
   const load = useCallback(async () => {
     try {
-      const response = await fetch(`/api/messages/thread?id=${encodeURIComponent(id)}&as=${as}`, { cache: "no-store" });
+      const since = newest.current ? `&since=${encodeURIComponent(newest.current)}` : "";
+      const response = await fetch(`/api/messages/thread?id=${encodeURIComponent(id)}&as=${as}${since}`, { cache: "no-store" });
       const data = await response.json().catch(() => ({}));
       if (!response.ok) { setError(ERRORS[data.error] || "تعذّر تحميل المحادثة."); setMessages((current) => current || []); return; }
       setError("");
       setConversation(data.conversation);
-      setMessages(data.messages);
+      const incoming: ChatMessage[] = data.messages || [];
+      if (incoming.length) newest.current = incoming[incoming.length - 1].createdAt;
+      setMessages((current) => {
+        if (!data.partial || !current) return incoming;
+        const seen = new Set(current.map((m) => m.id));
+        const added = incoming.filter((m) => !seen.has(m.id));
+        return added.length ? [...current, ...added] : current;
+      });
       onReadRef.current?.();
     } catch {
       setError("تعذّر الاتصال. نحاول مجددًا…");
     }
   }, [as, id]);
 
-  useEffect(() => { setMessages(null); setConversation(null); stick.current = true; void load(); }, [load]);
+  useEffect(() => { setMessages(null); setConversation(null); newest.current = null; stick.current = true; void load(); }, [load]);
   useEffect(() => {
     if (!visible) return;
     const timer = setInterval(() => void load(), THREAD_POLL);
@@ -108,6 +118,7 @@ export function ChatThread({ as, id, title, subtitle, onRead, onBack, compact }:
       if (!response.ok) { setError(ERRORS[data.error] || "لم تُرسل الرسالة، حاول مرة أخرى."); return; }
       stick.current = true;
       setText("");
+      if (data.message?.createdAt) newest.current = data.message.createdAt;
       setMessages((current) => [...(current || []), data.message]);
     } catch {
       setError("لم تُرسل الرسالة. تحقق من الاتصال وحاول مرة أخرى.");

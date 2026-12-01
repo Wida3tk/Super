@@ -1,5 +1,7 @@
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
+import { unstable_cache } from "next/cache";
+import { countOf, docsOf, toPlain, type Plain } from "@/lib/firebase/cachedReads";
 import Link from "next/link";
 import AdminPageLayout from "@/components/admin/layout/AdminPageLayout";
 import UiIcon from "@/components/ui/UiIcon";
@@ -25,6 +27,35 @@ const previousMonthOf = (month: string) => {
 };
 const fmt = (n: number) => String(Math.round(n * 10) / 10);
 
+const todayData = unstable_cache(
+  async (currentMonth: string, previousMonth: string, cycleMonth: string): Promise<Plain[]> => {
+    const { adminDb } = await import("@/lib/firebase/admin");
+    const snaps = await Promise.all([
+    adminDb.collection("trainees").get(),
+      adminDb.collection("supervisors").get(),
+      adminDb.collection("sessions").where("month", "==", currentMonth).get(),
+      adminDb.collection("monthlySnapshots").where("month", "==", currentMonth).get(),
+      adminDb.collection("activityLog").orderBy("createdAt", "desc").limit(8).get(),
+      adminDb.collection("notifications").where("read", "==", false).get(),
+      adminDb.collection("traineeRequests").where("status", "==", "pending").count().get(),
+      adminDb.collection("operationalIncidents").where("status", "==", "open").count().get(),
+      adminDb.collection("fieldworkActivities").where("month", "==", cycleMonth).get(),
+      cycleMonth === currentMonth ? null : adminDb.collection("sessions").where("month", "==", cycleMonth).get(),
+      adminDb.collection("monthlyApprovals").where("month", "==", cycleMonth).get(),
+      adminDb.collection("fieldworkActivities").where("status", "==", "submitted").get(),
+      adminDb.collection("fieldworkActivities").where("traineeAcknowledgment.status", "==", "disputed").get(),
+      // About three months of rows: last-logged dates, pace, and the two payroll months.
+      adminDb.collection("fieldworkActivities").where("date", ">=", monthStart(currentMonth, 2))
+        .select("traineeId", "supervisorId", "date", "month", "duration", "format", "status", "sessionId", "priorCreditId", "activityType", "traineeAcknowledgment").get(),
+      adminDb.collection("sessions").where("month", "in", [currentMonth, previousMonth]).select("supervisorId", "type", "duration", "month", "traineeIds").get(),
+      adminDb.collection("conversations").where("unread.admin", ">", 0).count().get(),
+    ]);
+    return snaps.map((snap) => toPlain(snap));
+  },
+  ["admin-today"],
+  { revalidate: 60 },
+);
+
 async function verifyAdmin() {
   const cookieStore = await cookies();
   const sessionCookie = cookieStore.get("__session")?.value;
@@ -45,7 +76,6 @@ export default async function AdminTodayPage({ params, searchParams }: Props) {
   const query = await searchParams;
   const auth = await verifyAdmin();
   if (!auth) redirect(`/${locale}/login?portal=admin`);
-  const { adminDb } = auth;
 
   const currentMonth = new Date().toISOString().slice(0, 7);
   const previousMonth = previousMonthOf(currentMonth);
@@ -54,43 +84,15 @@ export default async function AdminTodayPage({ params, searchParams }: Props) {
   const stageFilter = CYCLE_STAGES.some((s) => s.key === query.stage) ? (query.stage as CycleStage) : null;
   const alertFilter = ALERTS.some((a) => a.key === query.alert) ? (query.alert as AlertKey) : null;
 
-  const [
-    traineesSnap,
-    supervisorsSnap,
-    sessionsSnap,
-    snapshotsSnap,
-    activitySnap,
-    notifsSnap,
-    pendingRequestsSnap,
-    openIncidentsSnap,
-    cycleActivitiesSnap,
-    cycleSessionsSnap,
-    cycleApprovalsSnap,
-    pendingReviewSnap,
-    disputedSessionsSnap,
-    rosterRowsSnap,
-    rosterSessionsSnap,
-    unreadMessagesSnap,
-  ] = await Promise.all([
-    adminDb.collection("trainees").get(),
-    adminDb.collection("supervisors").get(),
-    adminDb.collection("sessions").where("month", "==", currentMonth).get(),
-    adminDb.collection("monthlySnapshots").where("month", "==", currentMonth).get(),
-    adminDb.collection("activityLog").orderBy("createdAt", "desc").limit(8).get(),
-    adminDb.collection("notifications").where("read", "==", false).get(),
-    adminDb.collection("traineeRequests").where("status", "==", "pending").count().get(),
-    adminDb.collection("operationalIncidents").where("status", "==", "open").count().get(),
-    adminDb.collection("fieldworkActivities").where("month", "==", cycleMonth).get(),
-    cycleMonth === currentMonth ? null : adminDb.collection("sessions").where("month", "==", cycleMonth).get(),
-    adminDb.collection("monthlyApprovals").where("month", "==", cycleMonth).get(),
-    adminDb.collection("fieldworkActivities").where("status", "==", "submitted").get(),
-    adminDb.collection("fieldworkActivities").where("traineeAcknowledgment.status", "==", "disputed").get(),
-    // About three months of rows: last-logged dates, pace, and the two payroll months.
-    adminDb.collection("fieldworkActivities").where("date", ">=", monthStart(currentMonth, 2))
-      .select("traineeId", "supervisorId", "date", "month", "duration", "format", "status", "sessionId", "priorCreditId", "activityType", "traineeAcknowledgment").get(),
-    adminDb.collection("sessions").where("month", "in", [currentMonth, previousMonth]).select("supervisorId", "type", "duration", "month", "traineeIds").get(),
-    adminDb.collection("conversations").where("unread.admin", ">", 0).count().get(),
-  ]);
+  // Cached for a minute: the page reads a few thousand documents, and quick
+  // back-and-forth navigation should not repeat that against the daily quota.
+  const raw = await todayData(currentMonth, previousMonth, cycleMonth);
+  const traineesSnap = docsOf(raw[0]), supervisorsSnap = docsOf(raw[1]), sessionsSnap = docsOf(raw[2]),
+    snapshotsSnap = docsOf(raw[3]), activitySnap = docsOf(raw[4]), notifsSnap = docsOf(raw[5]),
+    pendingRequestsSnap = countOf(raw[6]), openIncidentsSnap = countOf(raw[7]), cycleActivitiesSnap = docsOf(raw[8]),
+    cycleSessionsSnap = raw[9] ? docsOf(raw[9]) : null, cycleApprovalsSnap = docsOf(raw[10]), pendingReviewSnap = docsOf(raw[11]),
+    disputedSessionsSnap = docsOf(raw[12]), rosterRowsSnap = docsOf(raw[13]), rosterSessionsSnap = docsOf(raw[14]),
+    unreadMessagesSnap = countOf(raw[15]);
 
   const allTrainees = traineesSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as any[];
   const trainees = (await withContractDates(traineesSnap.docs.filter((d) => !d.data().isDemo).map((d) => ({
