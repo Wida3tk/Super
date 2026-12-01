@@ -154,6 +154,25 @@ export async function unreadCount(actor: Actor) {
     const snap = await conversations().where("unread.admin", ">", 0).get();
     return snap.docs.reduce((sum, doc) => sum + Number(doc.data().unread?.admin || 0), 0);
   }
+  if (actor.role === "supervisor") {
+    // Only threads with something unread for a supervisor (a handful), not every trainee and thread.
+    const snap = await conversations().where("unread.supervisor", ">", 0).get();
+    let total = 0;
+    const competency: { id: string; n: number }[] = [];
+    for (const doc of snap.docs) {
+      const data = doc.data();
+      const n = Number(data.unread?.supervisor || 0);
+      const parsed = parseConversationId(doc.id);
+      if (!parsed) continue;
+      if (parsed.kind === "ce" && parsed.assessmentId) competency.push({ id: parsed.assessmentId, n });
+      else if (parsed.supervisorId === actor.id) total += n;
+    }
+    if (competency.length) {
+      const docs = await Promise.all(competency.map((c) => adminDb.collection("competencyAssessments").doc(c.id).get()));
+      docs.forEach((d, i) => { if (d.data()?.evaluatorId === actor.id) total += competency[i].n; });
+    }
+    return total;
+  }
   const list = await listConversations(actor);
   return list.reduce((sum, item) => sum + item.unread, 0);
 }
@@ -161,20 +180,25 @@ export async function unreadCount(actor: Actor) {
 type Opened = NonNullable<Awaited<ReturnType<typeof openConversation>>>;
 
 /** Messages of a thread, oldest first; reading clears the viewer's unread count. */
-export async function readThread(opened: Opened, actor: Actor) {
+export async function readThread(opened: Opened, actor: Actor, since?: string | null) {
   const ref = conversations().doc(opened.id);
-  const [doc, messagesSnap] = await Promise.all([
-    ref.get(),
-    ref.collection("messages").orderBy("createdAt", "desc").limit(300).get(),
-  ]);
-  const messages: ChatMessage[] = messagesSnap.docs.reverse().map((m) => {
+  const doc = await ref.get();
+  // A poll with the newest message the viewer already has: read only what came after it.
+  const latest = String(doc.data()?.lastMessage?.at || "");
+  const unchanged = !!since && (!doc.exists || latest <= since);
+  const messagesSnap = unchanged
+    ? null
+    : since
+      ? await ref.collection("messages").where("createdAt", ">", since).orderBy("createdAt", "desc").limit(300).get()
+      : await ref.collection("messages").orderBy("createdAt", "desc").limit(300).get();
+  const messages: ChatMessage[] = (messagesSnap?.docs || []).reverse().map((m) => {
     const data = m.data();
     return { id: m.id, senderRole: data.senderRole, senderId: data.senderId, senderName: data.senderName, text: data.text, createdAt: data.createdAt };
   });
   if (doc.exists && opened.access === "write" && Number(doc.data()?.unread?.[actor.role] || 0) > 0)
     await ref.update({ [`unread.${actor.role}`]: 0, [`lastReadAt.${actor.role}`]: new Date().toISOString() });
   const conversation = summary(opened.id, doc.data(), opened.parsed, actor.role, opened.access, { trainee: opened.trainee?.name || opened.assessment?.name, supervisor: opened.supervisor?.name });
-  return { conversation: { ...conversation, unread: 0 }, messages };
+  return { conversation: { ...conversation, unread: 0 }, messages, partial: !!since };
 }
 
 export async function sendMessage(opened: Opened, actor: Actor, rawText: unknown) {

@@ -1,6 +1,8 @@
+import { revalidateTag } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/serverAuth";
 import { adminDb } from "@/lib/firebase/admin";
+import { AGREEMENT_DATES_TAG } from "@/lib/qaba/contractDates";
 
 const clean = (value: unknown, max = 4000) =>
   String(value || "")
@@ -107,6 +109,7 @@ export async function PUT(request: NextRequest) {
     },
     { merge: true },
   );
+  revalidateTag(AGREEMENT_DATES_TAG, { expire: 0 });
   await adminDb.collection("activityLog").add({
     type: "agreement_updated",
     traineeId,

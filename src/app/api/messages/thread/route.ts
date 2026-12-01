@@ -11,11 +11,11 @@ async function open(req: NextRequest) {
   return { actor, opened };
 }
 
-/** GET ?id=&as=: the thread's messages, oldest first. Marks it read for the viewer. */
+/** GET ?id=&as=[&since=]: the thread's messages, oldest first (only newer than since, when given). Marks it read for the viewer. */
 export async function GET(req: NextRequest) {
   const result = await open(req);
   if ("error" in result) return result.error;
-  return NextResponse.json(await readThread(result.opened, result.actor));
+  return NextResponse.json(await readThread(result.opened, result.actor, req.nextUrl.searchParams.get("since")));
 }
 
 /** POST ?id=&as= { text }: sends a message. Messages cannot be edited or deleted. */
