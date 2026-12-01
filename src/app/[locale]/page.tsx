@@ -1,9 +1,40 @@
+import { unstable_cache } from "next/cache";
 import Link from "next/link";
 import { normalizeProviderPhotoUrl } from "@/lib/providerPhoto";
 import { providerProfiles } from "@/data/providerProfiles";
 import { isPublicProvider } from "@/lib/admin/accountType";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * Public providers and their open dates, cached for 5 minutes. Every visit
+ * (bots included) used to read the whole supervisors collection and every
+ * future availability slot, which burns the Firestore daily read quota.
+ */
+const publicDirectory = unstable_cache(
+  async () => {
+    const { adminDb } = await import("@/lib/firebase/admin");
+    const today = new Date().toISOString().slice(0, 10);
+    const [supervisorsSnap, availabilitySnap] = await Promise.all([
+      adminDb.collection("supervisors").where("isActive", "==", true).get(),
+      adminDb.collection("availability").where("date", ">=", today).select("supervisorId", "date", "isBooked").get(),
+    ]);
+    const availableDatesByProvider: Record<string, string[]> = {};
+    availabilitySnap.docs.forEach((doc) => {
+      const slot = doc.data();
+      if (slot.isBooked || !slot.supervisorId || !slot.date) return;
+      const dates = availableDatesByProvider[slot.supervisorId] || [];
+      if (!dates.includes(slot.date)) dates.push(slot.date);
+      availableDatesByProvider[slot.supervisorId] = dates;
+    });
+    const supervisors = supervisorsSnap.docs
+      .map((doc) => ({ id: doc.id, ...doc.data() }))
+      .filter((s: any) => s.isActive === true && isPublicProvider(s));
+    return JSON.parse(JSON.stringify({ supervisors, availableDatesByProvider })) as { supervisors: any[]; availableDatesByProvider: Record<string, string[]> };
+  },
+  ["public-directory"],
+  { revalidate: 300 },
+);
 
 interface HomePageProps {
   params: Promise<{ locale: string }>;
@@ -16,22 +47,10 @@ export default async function HomePage({ params }: HomePageProps) {
   const availableDatesByProvider: Record<string, string[]> = {};
 
   try {
-    const { adminDb, adminStorage } = await import("@/lib/firebase/admin");
-    const today = new Date().toISOString().slice(0, 10);
-    const [supervisorsSnap, availabilitySnap] = await Promise.all([
-      adminDb.collection("supervisors").get(),
-      adminDb.collection("availability").where("date", ">=", today).get(),
-    ]);
-    availabilitySnap.docs.forEach((doc) => {
-      const slot = doc.data();
-      if (slot.isBooked || !slot.supervisorId || !slot.date) return;
-      const dates = availableDatesByProvider[slot.supervisorId] || [];
-      if (!dates.includes(slot.date)) dates.push(slot.date);
-      availableDatesByProvider[slot.supervisorId] = dates;
-    });
-    supervisors = supervisorsSnap.docs
-      .map((doc) => ({ id: doc.id, ...doc.data() }))
-      .filter((s: any) => s.isActive === true && isPublicProvider(s));
+    const { adminStorage } = await import("@/lib/firebase/admin");
+    const cached = await publicDirectory();
+    Object.assign(availableDatesByProvider, cached.availableDatesByProvider);
+    supervisors = cached.supervisors;
     supervisors = await Promise.all(
       supervisors.map(async (provider: any) => {
         if (!provider.photoPath)
