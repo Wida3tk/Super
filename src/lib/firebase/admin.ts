@@ -1,4 +1,5 @@
 import type { App } from 'firebase-admin/app';
+import { pgStore } from '@/lib/db/pgStore';
 
 /* eslint-disable @typescript-eslint/no-require-imports */
 
@@ -36,7 +37,11 @@ function getAdminApp(): App {
 
 const adminApp = getAdminApp();
 
-export const adminDb = getFirestore(adminApp, 'default');
+// With DATABASE_URL set, documents live in Postgres behind the same API;
+// removing it switches back to Firestore.
+export const adminDb: ReturnType<typeof getFirestore> = process.env.DATABASE_URL
+  ? (pgStore() as unknown as ReturnType<typeof getFirestore>)
+  : getFirestore(adminApp, 'default');
 export const adminAuth = getAuth(adminApp);
 export const adminStorage = getStorage(adminApp);
 export { adminApp };
