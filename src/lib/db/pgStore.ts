@@ -51,6 +51,7 @@ function encode(value: unknown, where: string): unknown {
     return { __ts: value.toISOString() };
   }
   if (value instanceof DocRef) return { __ref: value.path };
+  if (value instanceof Uint8Array) return { __bytes: Buffer.from(value).toString("base64") };
   if (value instanceof FieldValue) throw new Error(`${methodOf(value)}() is not allowed here (field "${where}").`);
   if (Array.isArray(value)) return value.map((item, i) => encode(item, `${where}[${i}]`));
   if (typeof value === "object") {
@@ -70,6 +71,7 @@ function decode(value: unknown, db: PgStore): unknown {
     const keys = Object.keys(o);
     if (keys.length === 1 && keys[0] === "__ts" && typeof o.__ts === "string") return Timestamp.fromDate(new Date(o.__ts));
     if (keys.length === 1 && keys[0] === "__ref" && typeof o.__ref === "string") return db.doc(o.__ref);
+    if (keys.length === 1 && keys[0] === "__bytes" && typeof o.__bytes === "string") return Buffer.from(o.__bytes, "base64");
     const out: Data = {};
     for (const k of keys) out[k] = decode(o[k], db);
     return out;
@@ -94,7 +96,7 @@ function getIn(data: Data | undefined, path: string[]): unknown {
   return cur;
 }
 
-const isMap = (v: unknown): v is Data => !!v && typeof v === "object" && !Array.isArray(v) && !(v as Data).__ts && !(v as Data).__ref;
+const isMap = (v: unknown): v is Data => !!v && typeof v === "object" && !Array.isArray(v) && !(v as Data).__ts && !(v as Data).__ref && !(v as Data).__bytes;
 const sameJson = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Apply one field write (a value or a FieldValue sentinel) at `path` inside `target`. */
@@ -128,7 +130,7 @@ function applyAt(target: Data, path: string[], value: unknown, now: string) {
 function mergeInto(target: Data, patch: Data, prefix: string[], now: string) {
   for (const [k, v] of Object.entries(patch)) {
     if (v === undefined) throw new Error(`Cannot use "undefined" as a Firestore value (found in field "${[...prefix, k].join(".")}").`);
-    const plain = v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date) && !(v instanceof Timestamp) && !(v instanceof FieldValue) && !(v instanceof DocRef);
+    const plain = v && typeof v === "object" && !Array.isArray(v) && !(v instanceof Date) && !(v instanceof Timestamp) && !(v instanceof FieldValue) && !(v instanceof DocRef) && !(v instanceof Uint8Array);
     if (plain) {
       if (!isMap(target[k])) target[k] = {};
       mergeInto(target[k] as Data, v as Data, [...prefix, k], now);

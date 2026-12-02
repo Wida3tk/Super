@@ -36,7 +36,8 @@ function encode(value, where) {
   if (value instanceof Timestamp) return { __ts: value.toDate().toISOString() };
   if (value instanceof Date) return { __ts: value.toISOString() };
   if (value instanceof DocumentReference) return { __ref: value.path };
-  if (value instanceof GeoPoint || Buffer.isBuffer(value) || value instanceof Uint8Array) { problems.push(`${where}: unsupported type`); return null; }
+  if (value instanceof Uint8Array) return { __bytes: Buffer.from(value).toString("base64") };
+  if (value instanceof GeoPoint) { problems.push(`${where}: unsupported type`); return null; }
   if (Array.isArray(value)) return value.map((v, i) => encode(v, `${where}[${i}]`));
   if (typeof value === "object") {
     if ("__ts" in value || "__ref" in value) problems.push(`${where}: reserved key`);
