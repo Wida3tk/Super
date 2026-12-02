@@ -6,7 +6,10 @@ const state = vi.hoisted(() => ({
   claims: {} as Record<string, unknown>,
 }));
 vi.mock("server-only", () => ({}));
-vi.mock("@/lib/email/emailService", () => ({ sendSupervisorInvitationEmail: async (data: Record<string, unknown>) => { state.emails.push(data); } }));
+vi.mock("@/lib/email/emailService", () => ({
+  sendSupervisorInvitationEmail: async (data: Record<string, unknown>) => { state.emails.push(data); },
+  sendTraineeActivationEmail: async (data: Record<string, unknown>) => { state.emails.push({ trainee: true, ...data }); },
+}));
 vi.mock("@/lib/firebase/admin", () => ({
   adminAuth: {
     getUserByEmail: async () => ({ uid: "uid-1" }),
@@ -25,7 +28,7 @@ vi.mock("@/lib/firebase/admin", () => ({
     }),
   },
 }));
-import { activationLink, inviteSupervisor } from "./supervisorInvite";
+import { activationLink, inviteSupervisor, inviteTrainee } from "./supervisorInvite";
 
 beforeEach(() => { state.docs.clear(); state.emails = []; state.claims = {}; });
 
@@ -51,4 +54,17 @@ it("refuses an email that belongs to another role", async () => {
   state.claims = { role: "trainee", traineeId: "T1" };
   await expect(inviteSupervisor({ id: "S2", email: "t@example.test" })).rejects.toThrow("EMAIL_ROLE_CONFLICT");
   expect(state.emails).toHaveLength(0);
+});
+
+it("invites a trainee with the trainee guide and a trainee claim", async () => {
+  state.docs.set("trainees/T1", { email: "tr@example.test" });
+  await inviteTrainee({ id: "T1", name: "متدرب", email: "tr@example.test", currentSupervisorId: null });
+  expect(state.emails[0]).toMatchObject({ trainee: true, email: "tr@example.test", supervisorName: "" });
+  expect(String(state.emails[0].guideLink)).toMatch(/\/ar\/trainee-guide$/);
+  expect(state.claims).toMatchObject({ role: "trainee", traineeId: "T1" });
+  const stored = state.docs.get("trainees/T1")!;
+  expect(stored).toMatchObject({ accountStatus: "invited" });
+  expect(stored.isActive).toBeUndefined();
+  const token = new URL(String(state.emails[0].activationLink)).searchParams.get("t")!;
+  expect(await activationLink(token)).toMatch(/setup-password\?oobCode=CODE123$/);
 });
