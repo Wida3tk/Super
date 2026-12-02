@@ -74,22 +74,51 @@ export async function sendSupervisorInvitationEmail(data: {
   traineeCount: number;
 }): Promise<void> {
   const trainees = data.traineeCount > 0
-    ? `<p>أُضيف إلى حسابك <strong>${data.traineeCount}</strong> ${data.traineeCount === 1 ? "متدرب" : "متدربين"} مع ساعات الإشراف المسجلة في ملفك.</p>`
-    : "";
+    ? `، ونُقلت إليه ملفات متدربيكم البالغ عددهم ${data.traineeCount} مع ساعات الإشراف المسجلة لديكم.`
+    : ".";
   const html = baseTemplate(`
-    <h2>مرحبًا ${escapeHtml(data.name)}</h2>
-    <p>انتقلت متابعة الإشراف في سلوكيرا إلى <strong>واجهة الإشراف الموحدة</strong>، وحسابك جاهز فيها.</p>
-    ${trainees}
-    <p>اضغط الزر التالي لإنشاء كلمة المرور وتفعيل حسابك:</p>
+    <p>السلام عليكم ورحمة الله وبركاته،</p>
+    <h2>سعادة ${escapeHtml(data.name)}</h2>
+    <p>يسعدنا إبلاغكم بانتقال متابعة الإشراف الميداني في سلوكيرا إلى واجهة الإشراف الموحدة، وقد جرى تجهيز حسابكم فيها${trainees}</p>
+    <p>لتفعيل الحساب، نرجو التكرم بالضغط على الزر أدناه وإنشاء كلمة المرور.</p>
     <div style="text-align:center;margin:24px 0"><a href="${data.activationLink}" class="btn">تفعيل الحساب</a></div>
     <table class="details">
       <tr><td>بريد الدخول</td><td dir="ltr" style="text-align:right">${escapeHtml(data.email)}</td></tr>
-      <tr><td>صلاحية الرابط</td><td>14 يومًا</td></tr>
+      <tr><td>صلاحية رابط التفعيل</td><td>14 يومًا</td></tr>
     </table>
-    <p>قبل البدء، اطّلع على <a href="${data.guideLink}" style="color:${PRIMARY};font-weight:700">دليل المشرف</a>: خطوات الدخول، وإكمال الجلسات المستوردة، وتسجيل الإشراف، ومراجعة الساعات والاعتماد الشهري.</p>
-    <p style="font-size:12px;color:#94A3B8">إذا انتهت صلاحية الرابط فاستخدم «نسيت كلمة المرور؟» في صفحة الدخول ببريدك أعلاه. هذا الرابط مخصص لك، فلا تشاركه.</p>
+    <p>ونرجو الاطلاع على دليل المشرف قبل البدء، إذ يوضح خطوات الدخول، وإكمال تواريخ الجلسات المنقولة من ملفكم، وتسجيل جلسات الإشراف، ومراجعة الساعات والاعتماد الشهري.</p>
+    <div style="text-align:center;margin:16px 0"><a href="${data.guideLink}" class="btn-outline">دليل المشرف</a></div>
+    <p>شاكرين لكم تعاونكم، ونسعد بتلقي ملاحظاتكم عبر المحادثات داخل الواجهة.</p>
+    <p>مع خالص التقدير،<br/>إدارة الإشراف الميداني | سلوكيرا</p>
+    <p style="font-size:12px;color:#94A3B8">في حال انتهاء صلاحية الرابط، يمكن إنشاء كلمة مرور جديدة من خيار نسيت كلمة المرور في صفحة الدخول. هذا الرابط مخصص لكم، فنرجو عدم مشاركته.</p>
   `);
-  await sendEmail(data.email, "تفعيل حسابك في واجهة الإشراف الموحدة | سلوكيرا", html);
+  await sendEmail(data.email, "تفعيل حسابكم في واجهة الإشراف الموحدة | سلوكيرا", html);
+}
+
+export async function sendTraineeActivationEmail(data: {
+  name: string;
+  email: string;
+  activationLink: string;
+  guideLink: string;
+  supervisorName: string;
+}): Promise<void> {
+  const supervisor = data.supervisorName ? `، ونُقلت إليه ساعات الإشراف المسجلة لدى المشرف ${escapeHtml(data.supervisorName)}` : "";
+  const html = baseTemplate(`
+    <p>السلام عليكم ورحمة الله وبركاته،</p>
+    <h2>${escapeHtml(data.name)}</h2>
+    <p>يسعدنا إبلاغكم بانتقال متابعة ساعات الإشراف الميداني في سلوكيرا إلى واجهة الإشراف الموحدة، وقد جرى تجهيز حسابكم فيها${supervisor}.</p>
+    <p>لتفعيل الحساب، يرجى الضغط على الزر أدناه وإنشاء كلمة المرور.</p>
+    <div style="text-align:center;margin:24px 0"><a href="${data.activationLink}" class="btn">تفعيل الحساب</a></div>
+    <table class="details">
+      <tr><td>بريد الدخول</td><td dir="ltr" style="text-align:right">${escapeHtml(data.email)}</td></tr>
+      <tr><td>صلاحية رابط التفعيل</td><td>14 يومًا</td></tr>
+    </table>
+    <p>ونرجو الاطلاع على دليل المتدرب قبل البدء، إذ يوضح خطوات الدخول، ومراجعة الساعات المنقولة، وتسجيل ساعات الميدان، والإقرار بجلسات الإشراف والسجل الشهري.</p>
+    <div style="text-align:center;margin:16px 0"><a href="${data.guideLink}" class="btn-outline">دليل المتدرب</a></div>
+    <p>مع خالص التقدير،<br/>إدارة الإشراف الميداني | سلوكيرا</p>
+    <p style="font-size:12px;color:#94A3B8">في حال انتهاء صلاحية الرابط، يمكن إنشاء كلمة مرور جديدة من خيار نسيت كلمة المرور في صفحة الدخول. هذا الرابط مخصص لكم، فنرجو عدم مشاركته.</p>
+  `);
+  await sendEmail(data.email, "تفعيل حسابكم في واجهة الإشراف الموحدة | سلوكيرا", html);
 }
 
 // ─── Template base ───────────────────────────────────────────────

@@ -28,8 +28,10 @@ export default async function TraineesPage({ params, searchParams }: Props) {
       adminDb.collection('fieldworkActivities').where('date', '>=', windowStart)
         .select('traineeId', 'supervisorId', 'date', 'duration', 'status', 'sessionId', 'priorCreditId', 'activityType').get(),
     ]);
-    const supervisors = supervisorsSnap.docs.filter(d => !d.data().isDemo).map(d => ({ id: d.id, ...d.data() }));
-    const trainees = await withContractDates(traineesSnap.docs.map(d => ({ id: d.id, ...d.data() } as any)).filter(t => !t.isDemo));
+    // Invitation token hashes stay on the server.
+    const withoutInvite = (data: FirebaseFirestore.DocumentData) => { const { inviteTokenHash: _hidden, ...rest } = data; void _hidden; return rest; };
+    const supervisors = supervisorsSnap.docs.filter(d => !d.data().isDemo).map(d => ({ id: d.id, ...withoutInvite(d.data()) }));
+    const trainees = await withContractDates(traineesSnap.docs.map(d => ({ id: d.id, ...withoutInvite(d.data()) } as any)).filter(t => !t.isDemo));
     const transitions = await readDirectoryTransitions(trainees, currentMonth);
     const { standings } = buildRoster({
       supervisors: supervisors as any[], trainees, rows: rowsSnap.docs.map(d => d.data() as any), sessions: [],
