@@ -134,13 +134,15 @@ function report(result) {
 async function auto() {
   const config = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "src/lib/db/store.json"), "utf8"));
   const token = config.migrateOnBuild;
-  if (!process.env.DATABASE_URL || (process.env.VERCEL && process.env.VERCEL_ENV !== "production")) { console.log("[db-move] skipped"); return; }
+  // Any build that has DATABASE_URL may run it: Vercel can promote a preview build to
+  // production without building again. The token makes it happen once.
+  if (!process.env.DATABASE_URL) { console.log("[db-move] skipped: no DATABASE_URL"); return; }
   const pool = pgPool();
   try {
     await ensureSchema(pool);
     // Record that this build reached the database, so the connection can be checked from Supabase.
     await pool.query(`INSERT INTO app.settings (key, value, updated_at) VALUES ('lastBuildConnection', $1::jsonb, now())
-      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify({ at: new Date().toISOString(), commit: process.env.VERCEL_GIT_COMMIT_SHA || null })]);
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify({ at: new Date().toISOString(), commit: process.env.VERCEL_GIT_COMMIT_SHA || null, env: process.env.VERCEL_ENV || null })]);
     if (!token) { console.log("[db-move] connection ok; no copy requested"); return; }
     const done = await pool.query(`SELECT value FROM app.settings WHERE key = 'migration'`);
     if (done.rows[0] && done.rows[0].value.token === token && done.rows[0].value.ok) { console.log("[db-move] already done for", token); return; }
