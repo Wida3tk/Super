@@ -41,7 +41,12 @@ export default async function SupervisorsPage({ params, searchParams }: Props) {
     ]);
 
     const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
-    const supervisors = supervisorsSnap.docs.filter((d) => !d.data().isDemo).map((d) => ({ id: d.id, ...serial(d.data()) })) as any[];
+    // The invitation token hash stays on the server.
+    const supervisors = supervisorsSnap.docs.filter((d) => !d.data().isDemo).map((d) => {
+      const { inviteTokenHash: _hidden, ...data } = d.data();
+      void _hidden;
+      return { id: d.id, ...serial(data) };
+    }) as any[];
     const trainees = await withContractDates(traineesSnap.docs.map((d) => ({ id: d.id, ...d.data() } as any)).filter((t) => !t.isDemo));
     const roster = buildRoster({
       supervisors,

@@ -66,6 +66,32 @@ export async function sendTraineeInvitationEmail(data: {
   await sendEmail(data.email, "إنشاء حساب المتدرب في واجهة الإشراف الموحدة | سلوكيرا", html);
 }
 
+export async function sendSupervisorInvitationEmail(data: {
+  name: string;
+  email: string;
+  activationLink: string;
+  guideLink: string;
+  traineeCount: number;
+}): Promise<void> {
+  const trainees = data.traineeCount > 0
+    ? `<p>أُضيف إلى حسابك <strong>${data.traineeCount}</strong> ${data.traineeCount === 1 ? "متدرب" : "متدربين"} مع ساعات الإشراف المسجلة في ملفك.</p>`
+    : "";
+  const html = baseTemplate(`
+    <h2>مرحبًا ${escapeHtml(data.name)}</h2>
+    <p>انتقلت متابعة الإشراف في سلوكيرا إلى <strong>واجهة الإشراف الموحدة</strong>، وحسابك جاهز فيها.</p>
+    ${trainees}
+    <p>اضغط الزر التالي لإنشاء كلمة المرور وتفعيل حسابك:</p>
+    <div style="text-align:center;margin:24px 0"><a href="${data.activationLink}" class="btn">تفعيل الحساب</a></div>
+    <table class="details">
+      <tr><td>بريد الدخول</td><td dir="ltr" style="text-align:right">${escapeHtml(data.email)}</td></tr>
+      <tr><td>صلاحية الرابط</td><td>14 يومًا</td></tr>
+    </table>
+    <p>قبل البدء، اطّلع على <a href="${data.guideLink}" style="color:${PRIMARY};font-weight:700">دليل المشرف</a>: خطوات الدخول، وإكمال الجلسات المستوردة، وتسجيل الإشراف، ومراجعة الساعات والاعتماد الشهري.</p>
+    <p style="font-size:12px;color:#94A3B8">إذا انتهت صلاحية الرابط فاستخدم «نسيت كلمة المرور؟» في صفحة الدخول ببريدك أعلاه. هذا الرابط مخصص لك، فلا تشاركه.</p>
+  `);
+  await sendEmail(data.email, "تفعيل حسابك في واجهة الإشراف الموحدة | سلوكيرا", html);
+}
+
 // ─── Template base ───────────────────────────────────────────────
 function baseTemplate(content: string, dir: "rtl" | "ltr" = "rtl") {
   return `<!DOCTYPE html>
