@@ -159,7 +159,10 @@ async function auto() {
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(result)]);
     console.log("[db-move]", result.ok ? "OK" : "FAILED", JSON.stringify({ read: result.read, mismatched: result.mismatched, error: result.error }));
   } catch (e) {
-    console.log("[db-move] could not run:", e.message);
+    // Show which host and user were tried (never the password) to make a wrong URL obvious.
+    let target = "";
+    try { const u = new URL(process.env.DATABASE_URL); target = ` (user ${decodeURIComponent(u.username)}, host ${u.hostname}:${u.port || 5432})`; } catch { target = " (DATABASE_URL is not a valid URL)"; }
+    console.log("[db-move] could not run:", e.message + target);
   } finally {
     await pool.end().catch(() => {});
   }
