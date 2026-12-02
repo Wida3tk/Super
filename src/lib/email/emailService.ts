@@ -78,9 +78,9 @@ export async function sendSupervisorInvitationEmail(data: {
     : ".";
   const html = baseTemplate(`
     <p>السلام عليكم ورحمة الله وبركاته،</p>
-    <h2>سعادة ${escapeHtml(data.name)}</h2>
+    <h2>${escapeHtml(data.name)}</h2>
     <p>يسعدنا إبلاغكم بانتقال متابعة الإشراف الميداني في سلوكيرا إلى واجهة الإشراف الموحدة، وقد جرى تجهيز حسابكم فيها${trainees}</p>
-    <p>لتفعيل الحساب، نرجو التكرم بالضغط على الزر أدناه وإنشاء كلمة المرور.</p>
+    <p>لتفعيل الحساب، نرجو الضغط على الزر أدناه وإنشاء كلمة المرور.</p>
     <div style="text-align:center;margin:24px 0"><a href="${data.activationLink}" class="btn">تفعيل الحساب</a></div>
     <table class="details">
       <tr><td>بريد الدخول</td><td dir="ltr" style="text-align:right">${escapeHtml(data.email)}</td></tr>
@@ -152,7 +152,7 @@ function baseTemplate(content: string, dir: "rtl" | "ltr" = "rtl") {
 </style></head>
 <body><div class="wrap">
   <div class="header">
-    <div class="logo">سلوكيرا</div>
+    <img src="${APP_URL}/email-logo.png" width="150" height="62" alt="سلوكيرا" style="display:block;margin:0 auto;border:0;height:auto;max-width:150px" />
     <div class="logo-en">واجهة الإشراف الموحدة</div>
   </div>
   <div class="body">${content}</div>
