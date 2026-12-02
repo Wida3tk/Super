@@ -132,7 +132,6 @@ export default function TraineeManagementWorkspace({
             <p>من هم بالإشراف أولًا، والمتخرجون في قسم مستقل. اضغطي على أي رقم لعرض أصحابه.</p>
           </div>
           <div className="tw-head-actions">
-            <InvitePendingTrainees count={trainees.filter((t) => t.accountStatus === "prepared" && t.status === "active" && !t.isDemo).length} />
             <button type="button" className="tw-btn" onClick={exportList}><UiIcon name="download" size={16} /> تصدير القائمة</button>
             <button type="button" className="tw-btn" aria-pressed={view === "import"} onClick={() => open(view === "import" ? "manage" : "import")}><UiIcon name="upload" size={16} /> استيراد ملف متدرب</button>
             <button type="button" className="tw-btn is-primary" aria-pressed={view === "add"} onClick={() => open(view === "add" ? "manage" : "add")}><UiIcon name="plus" size={16} /> إضافة متدرب</button>
@@ -264,22 +263,3 @@ export default function TraineeManagementWorkspace({
   );
 }
 
-/** Email an activation link to every active trainee whose account was prepared by an import and not yet invited. */
-function InvitePendingTrainees({ count }: { count: number }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState(false);
-  if (!count) return null;
-  async function send() {
-    if (!window.confirm(`إرسال رابط تفعيل الحساب ودليل المتدرب إلى ${count} ${count === 1 ? "متدرب" : "متدربين"} لم تصلهم دعوة بعد؟`)) return;
-    setBusy(true);
-    const response = await fetch("/api/admin/trainee-invite", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pending: true }) });
-    const data = await response.json().catch(() => ({}));
-    setBusy(false);
-    const failed = (data.failed || []).filter((f: { error: string }) => f.error !== "SKIPPED");
-    window.alert(response.ok
-      ? `أُرسلت ${data.sent?.length || 0} دعوة.${failed.length ? `\nتعذّر الإرسال إلى: ${failed.map((f: { name?: string; error: string }) => `${f.name || ""} (${f.error})`).join("، ")}` : ""}`
-      : "تعذّر إرسال الدعوات.");
-    router.refresh();
-  }
-  return <button type="button" className="tw-btn is-primary" disabled={busy} onClick={() => void send()}><UiIcon name="inbox" size={16} /> {busy ? "جارٍ الإرسال…" : `دعوة المتدربين الجدد (${count})`}</button>;
-}

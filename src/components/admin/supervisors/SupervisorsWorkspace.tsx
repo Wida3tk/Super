@@ -346,7 +346,7 @@ function SupervisorFile({ locale, file, card, standings, months, initialTab, bas
           <button type="button" className="sv-btn is-primary" onClick={() => setDialog("hours")}><UiIcon name="upload" size={16} /> تحديث الساعات من ملف</button>
           <button type="button" className="sv-btn" onClick={() => setDialog("profile")}><UiIcon name="user" size={16} /> تعديل الصفحة التعريفية</button>
           <button type="button" className="sv-btn" onClick={() => setDialog("auth")}><UiIcon name="shield" size={16} /> الدخول والبريد</button>
-          {!evaluatorOnly && !person.isProtectedAdmin && <button type="button" className="sv-btn" disabled={busy} onClick={invite}><UiIcon name="inbox" size={16} /> {person.accountStatus === "invited" ? "إعادة إرسال دعوة الدخول" : "إرسال دعوة الدخول"}</button>}
+          {!evaluatorOnly && !person.isProtectedAdmin && person.isActive !== false && <button type="button" className="sv-btn" disabled={busy} onClick={invite}><UiIcon name="inbox" size={16} /> {person.accountStatus === "invited" ? "إعادة إرسال دعوة الدخول" : "إرسال دعوة الدخول"}</button>}
           {!evaluatorOnly && <a className="sv-btn" href={`/${locale}/supervisor/${person.publicProfileId || person.id}`} target="_blank" rel="noreferrer"><UiIcon name="eye" size={16} /> الصفحة العامة</a>}
           <span className="sv-more">
             <button type="button" className="sv-btn" aria-expanded={more} onClick={() => setMore((v) => !v)}>المزيد…</button>
