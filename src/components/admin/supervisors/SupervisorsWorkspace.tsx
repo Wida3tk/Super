@@ -163,6 +163,7 @@ export default function SupervisorsWorkspace({ locale, people, roster, months, f
           <div className="sv-head-actions">
             <button type="button" className="sv-btn" onClick={exportMonth}><UiIcon name="download" size={16} /> كشف ساعات {monthName(months[period])}</button>
             <button type="button" className="sv-btn" aria-pressed={importing} onClick={() => setImporting((v) => !v)}><UiIcon name="upload" size={16} /> استيراد ملف مشرف</button>
+            <InvitePendingButton count={people.filter((p) => p.accountStatus === "prepared" && !p.isProtectedAdmin && p.accountType !== "evaluator").length} />
             <AddSupervisorButton supervisors={people} />
           </div>
         </div>
@@ -300,6 +301,15 @@ function SupervisorFile({ locale, file, card, standings, months, initialTab, bas
     if (response.ok) router.refresh();
     else setMessage("تعذّر تحديث حالة الحساب.");
   }
+  async function invite() {
+    if (!window.confirm(`إرسال رابط تفعيل الحساب إلى ${person.email}؟`)) return;
+    setBusy(true);
+    const response = await fetch("/api/admin/supervisor-invite", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ supervisorIds: [person.id] }) });
+    const data = await response.json().catch(() => ({}));
+    setBusy(false);
+    if (response.ok && data.sent?.length) { setMessage(`أُرسلت دعوة الدخول إلى ${person.email}. الرابط صالح 14 يومًا.`); router.refresh(); }
+    else setMessage(`تعذّر إرسال الدعوة${data.failed?.[0]?.error ? ` (${data.failed[0].error})` : ""}.`);
+  }
   async function remove() {
     if (person.isProtectedAdmin) return setMessage("حساب الإدارة الرئيسي محمي ولا يمكن حذفه.");
     if (person.assignedTrainees) return setMessage(`لا يمكن حذف ${person.name} قبل نقل متدربيه.`);
@@ -336,6 +346,7 @@ function SupervisorFile({ locale, file, card, standings, months, initialTab, bas
           <button type="button" className="sv-btn is-primary" onClick={() => setDialog("hours")}><UiIcon name="upload" size={16} /> تحديث الساعات من ملف</button>
           <button type="button" className="sv-btn" onClick={() => setDialog("profile")}><UiIcon name="user" size={16} /> تعديل الصفحة التعريفية</button>
           <button type="button" className="sv-btn" onClick={() => setDialog("auth")}><UiIcon name="shield" size={16} /> الدخول والبريد</button>
+          {!evaluatorOnly && !person.isProtectedAdmin && <button type="button" className="sv-btn" disabled={busy} onClick={invite}><UiIcon name="inbox" size={16} /> {person.accountStatus === "invited" ? "إعادة إرسال دعوة الدخول" : "إرسال دعوة الدخول"}</button>}
           {!evaluatorOnly && <a className="sv-btn" href={`/${locale}/supervisor/${person.publicProfileId || person.id}`} target="_blank" rel="noreferrer"><UiIcon name="eye" size={16} /> الصفحة العامة</a>}
           <span className="sv-more">
             <button type="button" className="sv-btn" aria-expanded={more} onClick={() => setMore((v) => !v)}>المزيد…</button>
@@ -476,4 +487,24 @@ function SupervisorFile({ locale, file, card, standings, months, initialTab, bas
       {dialog === "hours" && <SupervisorHoursUpdate supervisor={person as never} onClose={() => { setDialog(null); router.refresh(); }} />}
     </div>
   );
+}
+
+/** Email an activation link to every supervisor whose account was prepared by an import and not yet invited. */
+function InvitePendingButton({ count }: { count: number }) {
+  const router = useRouter();
+  const [busy, setBusy] = useState(false);
+  if (!count) return null;
+  async function send() {
+    if (!window.confirm(`إرسال رابط تفعيل الحساب إلى ${count} ${count === 1 ? "مشرف" : "مشرفين"} لم تصلهم دعوة بعد؟`)) return;
+    setBusy(true);
+    const response = await fetch("/api/admin/supervisor-invite", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ pending: true }) });
+    const data = await response.json().catch(() => ({}));
+    setBusy(false);
+    const failed = (data.failed || []).filter((f: { error: string }) => f.error !== "SKIPPED");
+    window.alert(response.ok
+      ? `أُرسلت ${data.sent?.length || 0} دعوة.${failed.length ? `\nتعذّر الإرسال إلى: ${failed.map((f: { name?: string; error: string }) => `${f.name || ""} (${f.error})`).join("، ")}` : ""}`
+      : "تعذّر إرسال الدعوات.");
+    router.refresh();
+  }
+  return <button type="button" className="sv-btn is-primary" disabled={busy} onClick={() => void send()}><UiIcon name="inbox" size={16} /> {busy ? "جارٍ الإرسال…" : `دعوة المشرفين الجدد (${count})`}</button>;
 }

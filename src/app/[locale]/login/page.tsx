@@ -27,6 +27,8 @@ export default function LoginPage() {
       setPortal("admin");
     }
     if (new URLSearchParams(window.location.search).get("portal") === "assistant") setPortal("assistant");
+    if (new URLSearchParams(window.location.search).get("invite") === "expired")
+      setError("انتهت صلاحية رابط التفعيل. اكتب بريدك واضغط «نسيت كلمة المرور؟» لتصلك رسالة جديدة لإنشاء كلمة المرور.");
   }, []);
 
   const handlePasswordReset = async () => {
