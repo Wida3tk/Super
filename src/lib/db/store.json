@@ -1,4 +1,4 @@
 {
-  "active": "firestore",
+  "active": "postgres",
   "migrateOnBuild": "2026-12-02"
 }
