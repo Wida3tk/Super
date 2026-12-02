@@ -1,4 +1,4 @@
 {
   "active": "firestore",
-  "migrateOnBuild": false
+  "migrateOnBuild": "2026-12-02"
 }
