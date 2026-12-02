@@ -158,6 +158,26 @@ export default function TraineeDirectory({ trainees, supervisors, transitions, i
     router.refresh();
   }
 
+  async function invite(ids: string[]) {
+    const people = ids.map((id) => trainees.find((t) => t.id === id)).filter(Boolean) as any[];
+    const already = people.filter((t) => t.accountStatus === "active").length;
+    const list = people.slice(0, 8).map((t) => t.name).join("، ") + (people.length > 8 ? "…" : "");
+    if (!window.confirm(`إرسال رابط تفعيل الحساب ودليل المتدرب إلى ${people.length} ${people.length === 1 ? "متدرب" : "متدربين"}؟\n${list}${already ? `\n(${already} منهم حسابه مفعّل مسبقًا وستصله الرسالة أيضًا)` : ""}`)) return;
+    setWorking(true);
+    setNotice(null);
+    const response = await fetch("/api/admin/trainee-invite", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ traineeIds: ids }) });
+    const data = await response.json().catch(() => ({}));
+    setWorking(false);
+    const failed: { id: string; name?: string; error: string }[] = data.failed || [];
+    setSelected(new Set(failed.map((f) => f.id)));
+    setNotice(!response.ok
+      ? { tone: "bad", text: "تعذّر إرسال الدعوات." }
+      : failed.length
+        ? { tone: "bad", text: `أُرسلت ${data.sent?.length || 0} دعوة، وتعذّر ${failed.length}: ${failed.map((f) => `${f.name || ""} (${f.error})`).join("، ")}. بقي المتعذّر محددًا.` }
+        : { tone: "ok", text: `أُرسلت ${data.sent?.length || 0} دعوة. الرابط صالح 14 يومًا.` });
+    router.refresh();
+  }
+
   function clear() { setFollow("all"); setSearch(""); setSupervisor("all"); setLicense("all"); setPage(1); }
   const filtering = follow !== "all" || !!q || supervisor !== "all" || license !== "all";
 
@@ -275,6 +295,9 @@ export default function TraineeDirectory({ trainees, supervisors, transitions, i
             <b>{selected.size} محدد</b>
             <button type="button" className="td-bulk-go" disabled={working} onClick={() => void graduate([...selected])}>
               <UiIcon name="star" size={16} /> {working ? "جارٍ التسجيل…" : "تسجيل تخرّج للمحددين"}
+            </button>
+            <button type="button" className="td-bulk-go" disabled={working} onClick={() => void invite([...selected])}>
+              <UiIcon name="inbox" size={16} /> {working ? "جارٍ الإرسال…" : "إرسال دعوة الدخول للمحددين"}
             </button>
             <button type="button" className="td-bulk-clear" disabled={working} onClick={() => setSelected(new Set())}>إلغاء التحديد</button>
           </div>
