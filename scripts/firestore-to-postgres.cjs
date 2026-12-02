@@ -138,6 +138,7 @@ async function auto() {
   // production without building again. The token makes it happen once.
   if (!process.env.DATABASE_URL) { console.log("[db-move] skipped: no DATABASE_URL"); return; }
   const pool = pgPool();
+  let migrated = false;
   try {
     await ensureSchema(pool);
     // Record that this build reached the database, so the connection can be checked from Supabase.
@@ -145,7 +146,7 @@ async function auto() {
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify({ at: new Date().toISOString(), commit: process.env.VERCEL_GIT_COMMIT_SHA || null, env: process.env.VERCEL_ENV || null })]);
     if (!token) { console.log("[db-move] connection ok; no copy requested"); return; }
     const done = await pool.query(`SELECT value FROM app.settings WHERE key = 'migration'`);
-    if (done.rows[0] && done.rows[0].value.token === token && done.rows[0].value.ok) { console.log("[db-move] already done for", token); return; }
+    if (done.rows[0] && done.rows[0].value.token === token && done.rows[0].value.ok) { migrated = true; console.log("[db-move] already done for", token); return; }
     const started = new Date().toISOString();
     let result;
     try {
@@ -157,6 +158,7 @@ async function auto() {
     }
     await pool.query(`INSERT INTO app.settings (key, value, updated_at) VALUES ('migration', $1::jsonb, now())
       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = now()`, [JSON.stringify(result)]);
+    migrated = result.ok;
     console.log("[db-move]", result.ok ? "OK" : "FAILED", JSON.stringify({ read: result.read, mismatched: result.mismatched, error: result.error }));
   } catch (e) {
     // Show which host and user were tried (never the password) to make a wrong URL obvious.
@@ -165,6 +167,12 @@ async function auto() {
     console.log("[db-move] could not run:", e.message + target);
   } finally {
     await pool.end().catch(() => {});
+    // Never ship a deployment that serves Postgres before the data is there:
+    // failing the build keeps the previous deployment live.
+    if (config.active === "postgres" && !migrated) {
+      console.error("[db-move] store.json says postgres but the copy is not complete: failing the build");
+      process.exitCode = 1;
+    }
   }
 }
 
