@@ -1,0 +1,210 @@
+import "server-only";
+
+import crypto from "node:crypto";
+import { adminDb } from "@/lib/firebase/admin";
+import { sendAgreementEmail } from "@/lib/email/emailService";
+import { saveAgreementPdf } from "@/lib/drive/supervisionDrive";
+import { ADMIN_EMAIL, documentNumber, LICENSES, totals, type LogEntry, type Offer } from "./model";
+import { agreementHeaderFooter, agreementHtml, quoteHtml } from "./templates";
+import { htmlToPdf, loadAssets } from "./pdf";
+
+export const offersCol = () => adminDb.collection("supervisionOffers");
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://spv.sulukera.com";
+
+export const hashToken = (token: string) => crypto.createHash("sha256").update(token).digest("hex");
+export function newToken() {
+  const token = crypto.randomBytes(24).toString("base64url");
+  return { token, hash: hashToken(token) };
+}
+export const signLink = (token: string) => `${APP_URL}/ar/agreement?t=${encodeURIComponent(token)}`;
+export const adminLink = () => `${APP_URL}/ar/admin/agreements`;
+
+/** Next quote/agreement sequence for the year, shared by both numbers. */
+export async function nextSequence(year: number) {
+  const ref = adminDb.collection("supervisionOfferCounters").doc(String(year));
+  return adminDb.runTransaction(async (tx) => {
+    const seq = Number((await tx.get(ref)).data()?.seq || 0) + 1;
+    tx.set(ref, { seq, updatedAt: new Date().toISOString() });
+    return seq;
+  });
+}
+export const numbersFor = (year: number, seq: number) => ({ quoteNo: documentNumber("Q", year, seq), agreementNo: documentNumber("A", year, seq) });
+
+/** Finds an offer by a trainee or supervisor link. */
+export async function offerByToken(token: string): Promise<{ offer: Offer; role: "trainee" | "supervisor" } | null> {
+  if (!token || token.length < 20 || token.length > 100) return null;
+  const hash = hashToken(token);
+  for (const role of ["trainee", "supervisor"] as const) {
+    const snap = await offersCol().where(`${role}TokenHash`, "==", hash).limit(1).get();
+    const doc = snap.docs[0];
+    if (doc) return { offer: { id: doc.id, ...doc.data() } as Offer, role };
+  }
+  return null;
+}
+
+/** A short, readable device description and the caller's IP for the signing log. */
+export function clientMeta(headers: Headers) {
+  const ua = headers.get("user-agent") || "";
+  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "جهاز آخر";
+  const browser = /Edg\//.test(ua) ? "Edge" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "متصفح";
+  const ip = (headers.get("x-forwarded-for") || "").split(",")[0].trim().slice(0, 45);
+  return { ua: `${os} · ${browser}`, ip };
+}
+
+export const logEntry = (e: string, by: string, who: string, meta?: { ua?: string; ip?: string }): LogEntry => ({
+  e,
+  at: new Date().toISOString(),
+  by,
+  who,
+  ...(meta?.ua ? { ua: meta.ua } : {}),
+  ...(meta?.ip ? { ip: meta.ip } : {}),
+});
+
+/** A stable fingerprint of what was agreed and signed. */
+export function fingerprint(o: Offer) {
+  const core = {
+    agreementNo: o.agreementNo, quoteNo: o.quoteNo, trainee: o.trainee, supervisor: o.supervisor, pricing: o.pricing,
+    traineeSignature: o.traineeSignature, traineeSignedAt: o.traineeSignedAt,
+    supervisorSignature: o.supervisorSignature, supervisorSignedAt: o.supervisorSignedAt, approvedAt: o.approvedAt,
+  };
+  return crypto.createHash("sha256").update(JSON.stringify(core)).digest("hex");
+}
+
+export const renderQuotePdf = (o: Offer) => htmlToPdf(quoteHtml(o, loadAssets()));
+export const renderAgreementPdf = (o: Offer) => htmlToPdf(agreementHtml(o, loadAssets()), agreementHeaderFooter(loadAssets()));
+export const quoteFileName = (o: Offer) => `عرض سعر خدمة الإشراف - ${o.trainee.name} - ${o.quoteNo}.pdf`;
+export const agreementFileName = (o: Offer) => `اتفاقية خدمة الإشراف - ${o.trainee.name} & ${o.supervisor.name} - ${o.agreementNo}.pdf`;
+const attach = (name: string, pdf: Uint8Array) => ({ filename: name, content: Buffer.from(pdf).toString("base64") });
+
+/** Saves a PDF to Drive without blocking the flow: a failure is recorded for the admin to retry. */
+async function toDrive(o: Offer, kind: "quote" | "agreement", pdf: Uint8Array) {
+  try {
+    const file = await saveAgreementPdf({ fileName: kind === "quote" ? quoteFileName(o) : agreementFileName(o), pdf, offerId: o.id, kind });
+    await offersCol().doc(o.id).update(kind === "quote" ? { driveQuoteFileId: file.id, driveError: null } : { driveAgreementFileId: file.id, driveError: null });
+    return file.id;
+  } catch (e) {
+    console.error(`[agreements] drive ${kind} ${o.id}:`, e);
+    await offersCol().doc(o.id).update({ driveError: `${kind}: ${String((e as Error)?.message || e).slice(0, 300)}` });
+    return null;
+  }
+}
+
+const safeMail = async (label: string, send: () => Promise<void>) => {
+  try {
+    await send();
+  } catch (e) {
+    console.error(`[agreements] email ${label}:`, e);
+  }
+};
+
+// ---- Notifications for each step ----------------------------------------------------------
+
+export async function notifyQuoteSent(o: Offer, token: string) {
+  const t = totals(o.pricing);
+  await sendAgreementEmail({
+    to: o.trainee.email,
+    subject: `عرض سعر خدمة الإشراف | ${o.quoteNo}`,
+    title: `أهلًا ${o.trainee.name}`,
+    paragraphs: [
+      `جهّزنا لك عرض سعر خدمة الإشراف لرخصة ${LICENSES[o.pricing.license].label} مع ${o.supervisor.name}.`,
+      `القسط الشهري ${t.monthly.toLocaleString("en-US")} ر.س على ${o.pricing.months} شهرًا، شاملًا الضريبة.`,
+      "اطّلع على العرض ووقّع موافقتك عليه، وبعدها تظهر لك اتفاقية الإشراف للتوقيع في نفس الصفحة.",
+    ],
+    button: { label: "اطّلع على العرض", url: signLink(token) },
+  });
+}
+
+export async function afterQuoteAccepted(o: Offer, token: string) {
+  const pdf = await renderQuotePdf(o);
+  await toDrive(o, "quote", pdf);
+  await safeMail("quote accepted", () =>
+    sendAgreementEmail({
+      to: o.trainee.email,
+      subject: `نسخة من عرض السعر الموقّع | ${o.quoteNo}`,
+      title: "شكرًا لموافقتك على العرض",
+      paragraphs: ["نرفق لك نسخة من عرض السعر الموقّع.", "الخطوة التالية: توقيع اتفاقية الإشراف من نفس الرابط."],
+      button: { label: "وقّع الاتفاقية", url: signLink(token) },
+      attachments: [attach(quoteFileName(o), pdf)],
+    }),
+  );
+  await safeMail("quote accepted admin", () =>
+    sendAgreementEmail({
+      to: ADMIN_EMAIL,
+      subject: `وافق ${o.trainee.name} على عرض السعر | ${o.quoteNo}`,
+      title: "موافقة على عرض سعر",
+      paragraphs: [`${o.trainee.name} (${o.trainee.email}) وافق على عرض السعر ${o.quoteNo} مع ${o.supervisor.name}.`, "الاتفاقية الآن بانتظار توقيعه."],
+      button: { label: "فتح الاتفاقيات", url: adminLink() },
+      attachments: [attach(quoteFileName(o), pdf)],
+    }),
+  );
+}
+
+export async function afterTraineeSigned(o: Offer, supervisorToken: string) {
+  await safeMail("to supervisor", () =>
+    sendAgreementEmail({
+      to: o.supervisor.email,
+      subject: `اتفاقية إشراف بانتظار توقيعك | ${o.trainee.name}`,
+      title: `أهلًا ${o.supervisor.name}`,
+      paragraphs: [`وقّع ${o.trainee.name} اتفاقية خدمة الإشراف ${o.agreementNo}، وهي الآن بانتظار توقيعك.`],
+      button: { label: "راجع الاتفاقية ووقّعها", url: signLink(supervisorToken) },
+    }),
+  );
+  await safeMail("trainee signed", () =>
+    sendAgreementEmail({
+      to: o.trainee.email,
+      subject: `وصلنا توقيعك | ${o.agreementNo}`,
+      title: "شكرًا، وصلنا توقيعك",
+      paragraphs: ["أرسلنا الاتفاقية لمشرفك للتوقيع، وبعدها تعتمدها الإدارة وتصلك نسختك النهائية على بريدك."],
+    }),
+  );
+}
+
+export async function afterSupervisorSigned(o: Offer) {
+  await safeMail("to admin", () =>
+    sendAgreementEmail({
+      to: ADMIN_EMAIL,
+      subject: `اتفاقية بانتظار الاعتماد | ${o.trainee.name} & ${o.supervisor.name}`,
+      title: "اتفاقية بانتظار اعتمادك",
+      paragraphs: [`وقّع المتدرب والمشرف الاتفاقية ${o.agreementNo}. راجعها واعتمدها بالختم لتصل النسخ النهائية للجميع.`],
+      button: { label: "فتح الاتفاقيات", url: adminLink() },
+    }),
+  );
+}
+
+export async function afterApproved(o: Offer) {
+  const pdf = await renderAgreementPdf(o);
+  await toDrive(o, "agreement", pdf);
+  const file = attach(agreementFileName(o), pdf);
+  const message = (name: string) => ({
+    subject: `اتفاقية خدمة الإشراف المعتمدة | ${o.agreementNo}`,
+    title: `أهلًا ${name}`,
+    paragraphs: [`اعتمدت منصة سلوكيرا اتفاقية خدمة الإشراف بين ${o.trainee.name} و${o.supervisor.name}، ونرفق لك النسخة النهائية الموقّعة.`],
+    attachments: [file],
+  });
+  await safeMail("final trainee", () => sendAgreementEmail({ to: o.trainee.email, ...message(o.trainee.name) }));
+  await safeMail("final supervisor", () => sendAgreementEmail({ to: o.supervisor.email, ...message(o.supervisor.name) }));
+  await safeMail("final admin", () => sendAgreementEmail({ to: ADMIN_EMAIL, ...message("فريق سلوكيرا") }));
+}
+
+/** Re-sends the trainee's link when the quote is accepted but the agreement is not signed yet. */
+export async function remindTraineeToSign(o: Offer, token: string) {
+  await sendAgreementEmail({
+    to: o.trainee.email,
+    subject: `اتفاقية الإشراف بانتظار توقيعك | ${o.agreementNo}`,
+    title: `أهلًا ${o.trainee.name}`,
+    paragraphs: ["اتفاقية خدمة الإشراف جاهزة وبانتظار توقيعك."],
+    button: { label: "وقّع الاتفاقية", url: signLink(token) },
+  });
+}
+
+/** Retries a failed Drive save for whatever stage the offer has reached. */
+export async function retryDrive(o: Offer) {
+  if (o.quoteAcceptedAt && !o.driveQuoteFileId) await toDrive(o, "quote", await renderQuotePdf(o));
+  if (o.status === "approved" && !o.driveAgreementFileId) await toDrive(o, "agreement", await renderAgreementPdf(o));
+}
+
+export const yearInRiyadh = () => Number(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh", year: "numeric" }).format(new Date()));
+export const addDays = (days: number) => {
+  const d = new Date(Date.now() + days * 86400000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" }).format(d);
+};

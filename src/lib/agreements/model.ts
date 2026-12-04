@@ -1,0 +1,187 @@
+// Supervision quotes and agreements for NEW trainees: the quote, then the agreement signed by the
+// trainee, then the supervisor, then stamped by the admin. Pure logic only (no I/O) so it is testable.
+
+export type TraineeLicense = "QBA" | "QASP-S" | "ABAT";
+export type SupervisorTier = "beginner" | "expert";
+export type OfferStatus =
+  | "quote_sent" // waiting for the trainee to accept the quote
+  | "trainee_signing" // quote accepted, agreement waiting for the trainee
+  | "supervisor_signing" // trainee signed, waiting for the supervisor
+  | "admin_review" // both signed, waiting for the admin stamp
+  | "approved" // stamped, PDF saved to Drive and emailed
+  | "cancelled";
+
+export const STATUS_LABEL: Record<OfferStatus, string> = {
+  quote_sent: "بانتظار موافقة المتدرب على العرض",
+  trainee_signing: "بانتظار توقيع المتدرب",
+  supervisor_signing: "بانتظار توقيع المشرف",
+  admin_review: "بانتظار اعتماد الإدارة",
+  approved: "معتمدة",
+  cancelled: "ملغاة",
+};
+
+export const ADMIN_EMAIL = "info@sulukera.com";
+export const VAT_RATE = 0.15;
+/** Platform commission on the supervisor's hourly rate (sheet «النموذج», May 2025). */
+export const DEFAULT_COMMISSION = 0.2;
+/** ABAT is a flat client price per hour before VAT (sheet: supervisor 77 + platform 23). */
+export const ABAT_CLIENT_RATE = 100;
+export const QUOTE_VALID_DAYS = 14;
+
+export const LICENSES: Record<TraineeLicense, { label: string; fieldHours: number; supervisionHours: number; months: number; perMonth?: boolean }> = {
+  QBA: { label: "محلل السلوك المؤهل QBA", fieldHours: 2000, supervisionHours: 100, months: 18 },
+  "QASP-S": { label: "مساعد محلل السلوك QASP-S", fieldHours: 1000, supervisionHours: 50, months: 12 },
+  // ABAT packages are hours per month (1, 4 or 7).
+  ABAT: { label: "فني تحليل السلوك ABAT", fieldHours: 0, supervisionHours: 1, months: 12, perMonth: true },
+};
+
+export const TIER_LABEL: Record<SupervisorTier, string> = { beginner: "1 – 5 سنوات", expert: "6 سنوات فأكثر" };
+
+/** Supervisor hourly rate by supervisor credential family and experience (sheet «النموذج»). */
+export function supervisorHourlyRate(credential: string, tier: SupervisorTier): number | null {
+  const c = credential.toUpperCase();
+  if (c.startsWith("BCBA")) return tier === "expert" ? 110 : 90;
+  if (c === "QBA") return tier === "expert" ? 97 : 77;
+  return null; // e.g. QASP-S supervisors: the accountant types the rate
+}
+
+/** Supervisor details from the price sheet «خبرات المشرفين», keyed by lower-case email. Numbers the sheet
+ *  stored as dates, or repeated for two people, are left blank for the accountant to fill in. */
+export const SUPERVISOR_CATALOG: Record<string, { credential: string; licenseNo: string; tier: SupervisorTier }> = {
+  "nalzrayer@sulukera.com": { credential: "BCBA-D", licenseNo: "", tier: "expert" },
+  "nalzrayer@behavtech.sa": { credential: "BCBA-D", licenseNo: "", tier: "expert" },
+  "nahla.habib@yahoo.com": { credential: "QBA", licenseNo: "13316", tier: "expert" },
+  "nahla.habib77@gmail.com": { credential: "QBA", licenseNo: "13316", tier: "expert" },
+  "monabazaid@gmail.com": { credential: "BCBA", licenseNo: "", tier: "expert" },
+  "mouaffaq2024@gmail.com": { credential: "QBA", licenseNo: "14456", tier: "expert" },
+  "lama.zarah@yahoo.com": { credential: "BCBA", licenseNo: "62384-22-1", tier: "expert" },
+  "master.bcba@gmail.com": { credential: "BCBA", licenseNo: "", tier: "beginner" },
+  "marwahelmy292@gmail.com": { credential: "QBA", licenseNo: "13902", tier: "beginner" },
+  "sabhaayoub1@gmail.com": { credential: "QBA", licenseNo: "14192", tier: "beginner" },
+  "noor.alfuoad@gmail.com": { credential: "QBA", licenseNo: "14265", tier: "beginner" },
+  "m7mdmagdi@gmail.com": { credential: "QBA", licenseNo: "16171", tier: "beginner" },
+  "d_sh557@hotmail.com": { credential: "QBA", licenseNo: "15644", tier: "beginner" },
+  "yasmeenalsuqair@gmail.com": { credential: "QBA", licenseNo: "", tier: "beginner" },
+  "jehadalhashem134@gmail.com": { credential: "QBA", licenseNo: "19105", tier: "beginner" },
+  "jomana.ashoor@gmail.com": { credential: "QBA", licenseNo: "17733", tier: "beginner" },
+  "maria.adel.gh@gmail.com": { credential: "QASP-S", licenseNo: "16075", tier: "beginner" },
+  "nojoud1995.sa@gmail.com": { credential: "QASP-S", licenseNo: "19282", tier: "beginner" },
+};
+
+export type Pricing = {
+  license: TraineeLicense;
+  /** Total supervision hours (for ABAT: hours per month). */
+  hours: number;
+  months: number;
+  /** Price per hour to the trainee before VAT. */
+  clientRate: number;
+  /** Manual discount in SAR before VAT (usually 0). */
+  discount: number;
+};
+
+const r2 = (n: number) => Math.round(n * 100) / 100;
+
+/** The suggested client rate: supervisor rate plus the platform commission, or the ABAT flat rate. */
+export function suggestedClientRate(license: TraineeLicense, supervisorRate: number | null, commission = DEFAULT_COMMISSION) {
+  if (license === "ABAT") return ABAT_CLIENT_RATE;
+  return supervisorRate == null ? null : r2(supervisorRate * (1 + commission));
+}
+
+export function totals(p: Pricing) {
+  const totalHours = LICENSES[p.license].perMonth ? p.hours * p.months : p.hours;
+  const gross = r2(totalHours * p.clientRate);
+  const subtotal = r2(Math.max(0, gross - (p.discount || 0)));
+  const vat = r2(subtotal * VAT_RATE);
+  const total = r2(subtotal + vat);
+  // Equal instalments rounded down to the halala; the last one settles the remainder.
+  const monthly = Math.floor((total / p.months) * 100) / 100;
+  const lastMonthly = r2(total - monthly * (p.months - 1));
+  return { totalHours, gross, subtotal, vat, total, monthly, lastMonthly };
+}
+
+export function pricingErrors(p: Pricing): string[] {
+  const errors: string[] = [];
+  if (!LICENSES[p.license]) errors.push("الرخصة غير معروفة");
+  if (!(p.hours > 0) || p.hours > 2000) errors.push("عدد الساعات غير صحيح");
+  if (!Number.isInteger(p.months) || p.months < 1 || p.months > 36) errors.push("المدة غير صحيحة");
+  if (!(p.clientRate > 0) || p.clientRate > 1000) errors.push("سعر الساعة غير صحيح");
+  if (!(p.discount >= 0)) errors.push("الخصم غير صحيح");
+  else if (p.license && LICENSES[p.license] && p.discount >= r2((LICENSES[p.license].perMonth ? p.hours * p.months : p.hours) * p.clientRate))
+    errors.push("الخصم أكبر من المبلغ");
+  return errors;
+}
+
+/** SLK-Q-2026-0001 / SLK-A-2026-0001 */
+export const documentNumber = (kind: "Q" | "A", year: number, seq: number) => `SLK-${kind}-${year}-${String(seq).padStart(4, "0")}`;
+
+/** Who may act on an offer in its current status. */
+export function nextActor(status: OfferStatus): "trainee" | "supervisor" | "admin" | null {
+  if (status === "quote_sent" || status === "trainee_signing") return "trainee";
+  if (status === "supervisor_signing") return "supervisor";
+  if (status === "admin_review") return "admin";
+  return null;
+}
+
+export const NEXT_STATUS: Partial<Record<OfferStatus, OfferStatus>> = {
+  quote_sent: "trainee_signing",
+  trainee_signing: "supervisor_signing",
+  supervisor_signing: "admin_review",
+  admin_review: "approved",
+};
+
+/** A drawn signature: a PNG data URL of a sensible size. */
+export function validSignature(value: unknown): value is string {
+  const m = String(value || "").match(/^data:image\/png;base64,([A-Za-z0-9+/=]+)$/);
+  if (!m) return false;
+  const bytes = Math.floor((m[1].length * 3) / 4);
+  return bytes >= 800 && bytes <= 300_000;
+}
+
+export const validNationalId = (value: string) => /^[12]\d{9}$/.test(value);
+export const validEmail = (value: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
+
+export type LogEntry = { e: string; at: string; by: string; who: string; ua?: string; ip?: string };
+
+export type Offer = {
+  id: string;
+  status: OfferStatus;
+  quoteNo: string;
+  agreementNo: string;
+  createdAt: string;
+  updatedAt: string;
+  createdBy: string;
+  validUntil: string; // YYYY-MM-DD
+  trainee: { name: string; email: string; phone: string; nationalId: string };
+  supervisor: { id: string; name: string; email: string; credential: string; licenseNo: string; tier: SupervisorTier };
+  pricing: Pricing;
+  traineeTokenHash: string;
+  supervisorTokenHash: string;
+  quoteAcceptedAt?: string;
+  quoteSignature?: string;
+  traineeSignedAt?: string;
+  traineeSignature?: string;
+  supervisorSignedAt?: string;
+  supervisorSignature?: string;
+  approvedAt?: string;
+  approvedBy?: string;
+  fingerprint?: string;
+  driveQuoteFileId?: string;
+  driveAgreementFileId?: string;
+  driveError?: string;
+  cancelledAt?: string;
+  cancelReason?: string;
+  log: LogEntry[];
+};
+
+export const LOG_LABEL: Record<string, string> = {
+  created: "أصدر عرض السعر",
+  quote_viewed: "فتح عرض السعر",
+  quote_accepted: "وافق على عرض السعر ووقّعه",
+  agreement_viewed: "فتح الاتفاقية",
+  trainee_signed: "وقّع المتدرب الاتفاقية",
+  supervisor_viewed: "فتح المشرف الاتفاقية",
+  supervisor_signed: "وقّع المشرف الاتفاقية",
+  approved: "ختم الإدارة واعتمادها، وأُرسلت النسخ وحُفظت في Google Drive",
+  resent: "أعاد إرسال الرابط",
+  cancelled: "ألغى العرض",
+};
