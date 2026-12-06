@@ -62,7 +62,7 @@ export default function SupervisionBookingPanel() {
                   <div className="sb-slots">
                     {list.map((s) => (
                       <button type="button" key={s.id} className="sb-slot" aria-pressed={picked?.id === s.id} onClick={() => setPicked(s)}>
-                        {timeLabel(s.time)}<small>{durationLabel(s.duration)}</small>
+                        {timeLabel(s.time)}<small>· {durationLabel(s.duration)}</small>
                       </button>
                     ))}
                   </div>
