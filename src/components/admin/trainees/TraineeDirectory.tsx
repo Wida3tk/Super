@@ -53,6 +53,7 @@ export default function TraineeDirectory({ trainees, supervisors, transitions, i
   const [search, setSearch] = useState("");
   const [supervisor, setSupervisor] = useState(initialSupervisor || "all");
   const [license, setLicense] = useState("all");
+  const [account, setAccount] = useState("all");
   const [sort, setSort] = useState(initialScope === "graduates" ? "graduated" : standings.length ? "attention" : "name");
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -111,6 +112,7 @@ export default function TraineeDirectory({ trainees, supervisors, transitions, i
     (scope !== "serving" || followMatch(e, follow))
     && (supervisor === "all" || (supervisor === "unassigned" ? !e.t.currentSupervisorId : e.t.currentSupervisorId === supervisor))
     && (license === "all" || (e.t.license || "QASP-S") === license)
+    && (account === "all" || (e.t.accountStatus || "prepared") === account)
     && (!q || [e.t.name, e.t.email, e.t.phone].some((v) => String(v || "").toLowerCase().includes(q))));
 
   const rank = (e: Entry) => {
@@ -178,8 +180,8 @@ export default function TraineeDirectory({ trainees, supervisors, transitions, i
     router.refresh();
   }
 
-  function clear() { setFollow("all"); setSearch(""); setSupervisor("all"); setLicense("all"); setPage(1); }
-  const filtering = follow !== "all" || !!q || supervisor !== "all" || license !== "all";
+  function clear() { setFollow("all"); setSearch(""); setSupervisor("all"); setLicense("all"); setAccount("all"); setPage(1); }
+  const filtering = follow !== "all" || !!q || supervisor !== "all" || license !== "all" || account !== "all";
 
   // Status dialog: the same lifecycle and assignment actions as before.
   const [editor, setEditor] = useState<any>(null);
@@ -271,6 +273,7 @@ export default function TraineeDirectory({ trainees, supervisors, transitions, i
             <label><span>المشرف</span><select value={supervisor} onChange={(e) => { setSupervisor(e.target.value); setPage(1); }}><option value="all">كل المشرفين</option><option value="unassigned">دون مشرف</option>{supervisors.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
           )}
           <label><span>الرخصة</span><select value={license} onChange={(e) => { setLicense(e.target.value); setPage(1); }}><option value="all">الكل</option><option>QASP-S</option><option>QBA</option></select></label>
+          <label><span>الحساب</span><select value={account} onChange={(e) => { setAccount(e.target.value); setPage(1); }}><option value="all">الكل</option><option value="prepared">لم تُرسل له دعوة</option><option value="invited">مدعو ولم يفعّل</option><option value="active">مفعّل</option></select></label>
           <label><span>الترتيب</span>
             <select value={sort} onChange={(e) => { setSort(e.target.value); setPage(1); }}>
               {scope !== "onboarding" && <option value="supervisor">حسب المشرف (مجمّع)</option>}

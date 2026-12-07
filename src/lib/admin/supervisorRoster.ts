@@ -38,6 +38,8 @@ export const STANDINGS: Record<Standing, { label: string; tone: "success" | "dan
 type Trainee = {
   id: string; name?: string; license?: string; contractSignedAt?: unknown; status?: string; lifecycleStage?: string;
   currentSupervisorId?: string | null; approvedFieldworkHours?: number; lifecycleStageChangedAt?: string; createdAt?: string;
+  /** When the trainee was sent their account invitation. */
+  invitedAt?: string;
 };
 type Row = { id?: string; supervisorId?: string; format?: string; month?: string; traineeId: string; date?: string; createdAt?: string; duration?: number | string; status?: string; sessionId?: string; priorCreditId?: string; activityType?: string; traineeAcknowledgment?: { status?: string; note?: string | null } | null };
 type Session = { id: string; supervisorId?: string; type?: string; duration?: number | null; month?: string; traineeIds?: string[] };
@@ -112,7 +114,10 @@ export function traineeStanding(trainee: Trainee, rows: Row[], today: string, wi
   let standing: Standing | null = null;
   if (serving) {
     const nearFinish = remaining <= required * NEAR_FINISH_REMAINING || monthsLeft <= NEAR_FINISH_MONTHS;
-    const quiet = daysSinceLog === null ? serviceDays : daysSinceLog;
+    // Silence counts from the invitation when that is later: before it the trainee could not log here.
+    const invited = day(trainee.invitedAt);
+    const sinceInvite = invited && invited <= today ? daysBetween(invited, today) : Infinity;
+    const quiet = Math.min(daysSinceLog === null ? serviceDays : daysSinceLog, sinceInvite);
     if (nearFinish) standing = "near_finish";
     else if (paused) standing = "on_track";
     else if (quiet >= INACTIVE_DAYS) standing = "inactive";
