@@ -13,6 +13,13 @@ describe("traineeStanding", () => {
     expect(traineeStanding(t(), [log("2026-11-01")], today, windowStart).standing).toBe("on_track");
   });
 
+  it("counts silence from the account invitation when it is later than the last log", () => {
+    expect(traineeStanding(t({ invitedAt: "2026-11-01T08:00:00Z" }), [log("2026-09-20")], today, windowStart).standing).toBe("on_track");
+    expect(traineeStanding(t({ invitedAt: "2026-10-25T08:00:00Z" }), [log("2026-09-20")], today, windowStart).standing).toBe("watch");
+    expect(traineeStanding(t({ invitedAt: "2026-10-01T08:00:00Z" }), [log("2026-09-20")], today, windowStart).standing).toBe("inactive");
+    expect(traineeStanding(t({ invitedAt: "2026-10-01T08:00:00Z" }), [log("2026-11-01")], today, windowStart).standing).toBe("on_track");
+  });
+
   it("ignores supervisor sessions, imports and rejected rows when judging activity", () => {
     const rows = [log("2026-11-02", 1, { sessionId: "s" }), log("2026-11-02", 5, { priorCreditId: "p" }), log("2026-11-02", 5, { status: "rejected" })];
     const standing = traineeStanding(t(), rows, today, windowStart);

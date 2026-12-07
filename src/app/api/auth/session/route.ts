@@ -1,5 +1,6 @@
 export const dynamic = "force-dynamic";
 
+import { markSignedIn } from "@/lib/auth/accountActivation";
 import { NextRequest, NextResponse } from "next/server";
 import { COMPETENCY_COLLECTION } from "@/lib/competency/model";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
@@ -52,6 +53,8 @@ export async function POST(request: NextRequest) {
     const isAdmin = email === process.env.ADMIN_EMAIL?.trim().toLowerCase();
     let role: "admin" | "administrative_assistant" | "supervisor" | "trainee" | "candidate" | "client" | "unknown" =
       isAdmin ? "admin" : "unknown";
+    // The signed-in account, to record its first sign-in once the session is granted.
+    let account: { collection: "trainees" | "supervisors"; doc?: FirebaseFirestore.QueryDocumentSnapshot } | null = null;
     if (!isAdmin && decoded.role === ASSISTANT_ROLE) {
       const record = await withDeadline(adminDb.collection("administrativeAssistants").doc(decoded.uid).get(), 8000);
       const assistant = record.data();
@@ -64,14 +67,19 @@ export async function POST(request: NextRequest) {
           .where("email", "==", email)
           .limit(1)
           .get(), 8000);
-      if (!supervisor.empty) role = "supervisor";
-      else {
+      if (!supervisor.empty) {
+        role = "supervisor";
+        account = { collection: "supervisors", doc: supervisor.docs?.[0] };
+      } else {
         const trainee = await withDeadline(adminDb
           .collection("trainees")
           .where("email", "==", email)
           .limit(1)
           .get(), 8000);
-        if (!trainee.empty) role = "trainee";
+        if (!trainee.empty) {
+          role = "trainee";
+          account = { collection: "trainees", doc: trainee.docs?.[0] };
+        }
         else if (!(await withDeadline(adminDb.collection(COMPETENCY_COLLECTION).where("email", "==", email).limit(1).get(), 8000)).empty) role = "candidate";
         else if ((await withDeadline(adminDb.collection("clients").doc(decoded.uid).get(), 8000)).exists) role = "client";
       }
@@ -83,6 +91,10 @@ export async function POST(request: NextRequest) {
     if (portal === "assistant" && role !== ASSISTANT_ROLE)
       return NextResponse.json({ error: "ASSISTANT_ONLY" }, { status: 403 });
 
+    if (account?.doc) {
+      try { await withDeadline(markSignedIn(account.collection, account.doc.id, account.doc.data()), 5000); }
+      catch (e) { console.error("[session] activation:", e); }
+    }
     const response = NextResponse.json({ success: true, isAdmin, role });
     response.cookies.set("__session", sessionCookie, {
       httpOnly: true,
