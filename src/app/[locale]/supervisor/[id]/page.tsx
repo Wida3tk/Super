@@ -53,7 +53,6 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
           hasEditorialProfile: true,
         }
       : operational;
-    if (!supervisor.isActive) notFound();
     if (supervisor.photoPath) {
       try {
         const [signedPhoto] = await adminStorage
@@ -108,6 +107,8 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
       };
     }
   }
+  // Checked outside the try above: notFound() throws, and the catch would swallow it.
+  if (!supervisor.isActive) notFound();
   // Competency-only evaluators have no public page.
   if (isEvaluatorOnly(supervisor)) notFound();
   if (canonicalProfileId && id !== canonicalProfileId) {
