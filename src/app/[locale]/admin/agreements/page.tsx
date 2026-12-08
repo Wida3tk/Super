@@ -10,8 +10,8 @@ export default async function AgreementsPage({ params }: { params: Promise<{ loc
   if (!(await requireAdmin())) redirect(`/${locale}/login?portal=admin`);
   return (
     <AdminPageLayout locale={locale} title="عروض الأسعار والاتفاقيات">
+      <div style={{ marginBottom: 16 }}><AccountantsPanel /></div>
       <AgreementsBoard />
-      <div style={{ marginTop: 16 }}><AccountantsPanel /></div>
     </AdminPageLayout>
   );
 }

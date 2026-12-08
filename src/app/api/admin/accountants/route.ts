@@ -75,6 +75,9 @@ export async function POST(req: NextRequest) {
   if (claims.role && claims.role !== ACCOUNTANT_ROLE) return NextResponse.json({ error: "EMAIL_ROLE_CONFLICT", message: "البريد مرتبط بصلاحية أخرى." }, { status: 409 });
   await adminAuth.setCustomUserClaims(uid, { ...claims, role: ACCOUNTANT_ROLE });
   const now = new Date().toISOString();
+  // A sign-up from «تسجيل جديد» with this email becomes the accountant's login; drop its client record.
+  const clientRef = adminDb.collection("clients").doc(uid);
+  if ((await clientRef.get()).exists) await clientRef.delete();
   await adminDb.collection(ACCOUNTANTS).doc(uid).set({ name, email, role: ACCOUNTANT_ROLE, active: true, createdAt: now, createdBy: admin.uid, updatedAt: now }, { merge: true });
   await adminDb.collection("activityLog").add({ type: "accountant_created", actorId: admin.uid, message: `إنشاء حساب محاسبة: ${name}`, createdAt: now });
   try {
