@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import "@/styles/agreements.css";
 
 type Accountant = { id: string; name: string; email: string; active: boolean; invitedAt: string };
 
@@ -36,7 +37,7 @@ export default function AccountantsPanel() {
   };
 
   return (
-    <details className="ag-card ag-plan" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+    <div className="ag" dir="rtl"><details className="ag-card ag-plan" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>حسابات المحاسبة ({list.filter((a) => a.active).length})</summary>
       <p style={{ fontSize: 13, color: "#5b6880" }}>المحاسب يرى هذه الصفحة فقط: يصدر العروض، ويرسل روابط السداد، ويؤكد السداد، ويتابع الأقساط. يدخل من {"/ar/login?portal=finance"}.</p>
       {msg && <p className={`ag-note ${msg.ok ? "is-ok" : "is-bad"}`} role="status">{msg.text}</p>}
@@ -61,6 +62,6 @@ export default function AccountantsPanel() {
       <div className="ag-actions">
         <button type="button" className="ag-btn is-primary" disabled={!!busy || !name.trim() || !email.trim()} onClick={async () => { if (await call("POST", { name, email }, "new", `أُنشئ الحساب ووصلت الدعوة إلى ${email}.`)) { setName(""); setEmail(""); } }}>{busy === "new" ? "جارٍ الإنشاء…" : "إضافة محاسب وإرسال الدعوة"}</button>
       </div>
-    </details>
+    </details></div>
   );
 }
