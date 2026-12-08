@@ -1,7 +1,7 @@
 import { unstable_cache } from "next/cache";
 import Link from "next/link";
 import { normalizeProviderPhotoUrl } from "@/lib/providerPhoto";
-import { providerProfiles } from "@/data/providerProfiles";
+import { getProviderProfile, providerProfiles } from "@/data/providerProfiles";
 import { isPublicProvider } from "@/lib/admin/accountType";
 
 export const dynamic = "force-dynamic";
@@ -15,9 +15,11 @@ const publicDirectory = unstable_cache(
   async () => {
     const { adminDb } = await import("@/lib/firebase/admin");
     const today = new Date().toISOString().slice(0, 10);
-    const [supervisorsSnap, availabilitySnap] = await Promise.all([
+    const [supervisorsSnap, availabilitySnap, everyProvider] = await Promise.all([
       adminDb.collection("supervisors").where("isActive", "==", true).get(),
       adminDb.collection("availability").where("date", ">=", today).select("supervisorId", "date", "isBooked").get(),
+      // Every account, active or not, so a withdrawn provider's editorial profile is never shown on its own.
+      adminDb.collection("supervisors").select("name", "publicProfileId").get(),
     ]);
     const availableDatesByProvider: Record<string, string[]> = {};
     availabilitySnap.docs.forEach((doc) => {
@@ -30,7 +32,15 @@ const publicDirectory = unstable_cache(
     const supervisors = supervisorsSnap.docs
       .map((doc) => ({ id: doc.id, ...doc.data() }))
       .filter((s: any) => s.isActive === true && isPublicProvider(s));
-    return JSON.parse(JSON.stringify({ supervisors, availableDatesByProvider })) as { supervisors: any[]; availableDatesByProvider: Record<string, string[]> };
+    const known = {
+      profileIds: everyProvider.docs.map((doc) => String(doc.data().publicProfileId || "")).filter(Boolean),
+      names: everyProvider.docs.map((doc) => String(doc.data().name || "")).filter(Boolean),
+    };
+    return JSON.parse(JSON.stringify({ supervisors, availableDatesByProvider, known })) as {
+      supervisors: any[];
+      availableDatesByProvider: Record<string, string[]>;
+      known: { profileIds: string[]; names: string[] };
+    };
   },
   ["public-directory"],
   { revalidate: 300 },
@@ -45,11 +55,13 @@ export default async function HomePage({ params }: HomePageProps) {
 
   let supervisors: any[] = [];
   const availableDatesByProvider: Record<string, string[]> = {};
+  let known: { profileIds: string[]; names: string[] } = { profileIds: [], names: [] };
 
   try {
     const { adminStorage } = await import("@/lib/firebase/admin");
     const cached = await publicDirectory();
     Object.assign(availableDatesByProvider, cached.availableDatesByProvider);
+    known = cached.known || known;
     supervisors = cached.supervisors;
     supervisors = await Promise.all(
       supervisors.map(async (provider: any) => {
@@ -81,16 +93,33 @@ export default async function HomePage({ params }: HomePageProps) {
     supervisors = [];
   }
 
+  // Linked accounts show their editorial profile: photo, credential, role and full bio.
+  supervisors = supervisors.map((provider) => {
+    const editorial = getProviderProfile(String(provider.publicProfileId || ""));
+    const href = String(provider.publicProfileId || provider.id);
+    if (!editorial) return { ...provider, href };
+    return {
+      ...provider,
+      href,
+      photo: provider.photo || editorial.photo || "",
+      credentialType: editorial.credential,
+      specialization: editorial.role,
+      serviceMode: provider.serviceMode || editorial.serviceMode,
+      bio: editorial.bio.join(" "),
+    };
+  });
   const normalizeName = (name: string) =>
-    name.replace(/[.،\sـ]/g, "").toLowerCase();
+    name.replace(/[.،\sـ]/g, "").replace(/^د/, "").toLowerCase();
+  const linkedProfiles = new Set(known.profileIds);
   const storedNames = new Set(
-    supervisors.map((provider) => normalizeName(provider.name || "")),
+    [...known.names, ...supervisors.map((provider) => provider.name || "")].map(normalizeName),
   );
   supervisors = [
     ...supervisors,
     ...providerProfiles
-      .filter((profile) => !storedNames.has(normalizeName(profile.name)))
+      .filter((profile) => !linkedProfiles.has(profile.id) && !storedNames.has(normalizeName(profile.name)))
       .map((profile) => ({
+        href: profile.id,
         ...profile,
         isActive: true,
         accountType: "supervisor",
@@ -103,9 +132,13 @@ export default async function HomePage({ params }: HomePageProps) {
       })),
   ];
 
-  const supervisorProviders = supervisors.filter(
-    (provider) => provider.accountType !== "consultant",
-  );
+  const bookable = (provider: any) =>
+    (availableDatesByProvider[provider.id]?.length || 0) > 0 && (provider.availableSeats ?? 0) > 0;
+  // Open for booking first, then complete profiles, then by name.
+  const rank = (provider: any) => (bookable(provider) ? 0 : 2) + (provider.photo ? 0 : 1);
+  const supervisorProviders = supervisors
+    .filter((provider) => provider.accountType !== "consultant")
+    .sort((a, b) => rank(a) - rank(b) || String(a.name).localeCompare(String(b.name), "ar"));
   const consultantProviders = supervisors.filter(
     (provider) => provider.accountType === "consultant",
   );
@@ -639,9 +672,10 @@ export default async function HomePage({ params }: HomePageProps) {
                         <div className="sup-card-name-area">
                           <div className="sup-name">{sup.name}</div>
                           <span className="sup-spec">
-                            {sup.accountType === "consultant"
-                              ? "مستشار تحليل سلوك"
-                              : "مشرف أكاديمي"}
+                            {sup.specialization ||
+                              (sup.accountType === "consultant"
+                                ? "مستشار تحليل سلوك"
+                                : "مشرف تحليل سلوك تطبيقي")}
                           </span>
                         </div>
                       </div>
@@ -698,7 +732,7 @@ export default async function HomePage({ params }: HomePageProps) {
 
                         <div className="sup-actions">
                           <Link
-                            href={`/${locale}/supervisor/${sup.id}?type=${sup.accountType === "consultant" ? "consultation" : "initial_interview"}`}
+                            href={`/${locale}/supervisor/${sup.href || sup.id}?type=${sup.accountType === "consultant" ? "consultation" : "initial_interview"}`}
                             className={`sup-btn profile ${!canBook ? "primary" : ""}`}
                           >
                             عرض الملف التعريفي
@@ -712,14 +746,14 @@ export default async function HomePage({ params }: HomePageProps) {
                             </span>
                           ) : sup.accountType === "consultant" ? (
                             <Link
-                              href={`/${locale}/supervisor/${sup.id}?type=consultation`}
+                              href={`/${locale}/supervisor/${sup.href || sup.id}?type=consultation`}
                               className="sup-btn consult"
                             >
                               احجز استشارة
                             </Link>
                           ) : (
                             <Link
-                              href={`/${locale}/supervisor/${sup.id}?type=initial_interview`}
+                              href={`/${locale}/supervisor/${sup.href || sup.id}?type=initial_interview`}
                               className="sup-btn"
                             >
                               احجز مقابلة أولية
