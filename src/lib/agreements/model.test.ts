@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { documentNumber, nextActor, pricingErrors, suggestedClientRate, supervisorHourlyRate, totals, validNationalId, validSignature } from "./model";
+import { addMonths, documentNumber, installmentSchedule, isOverdue, paidTotal, validPaymentLink, nextActor, pricingErrors, suggestedClientRate, supervisorHourlyRate, totals, validNationalId, validSignature } from "./model";
 
 describe("agreement pricing", () => {
   it("matches the signed quote of a QBA trainee (beginner QBA supervisor, 100 h over 18 months)", () => {
@@ -45,5 +45,43 @@ describe("agreement flow helpers", () => {
     expect(validSignature("data:image/png;base64," + "A".repeat(2000))).toBe(true);
     expect(validSignature("data:image/png;base64,AAAA")).toBe(false);
     expect(validSignature("javascript:alert(1)")).toBe(false);
+  });
+});
+
+describe("instalments", () => {
+  it("adds months and clamps to the month's last day", () => {
+    expect(addMonths("2026-01-31", 1)).toBe("2026-02-28");
+    expect(addMonths("2026-12-15", 2)).toBe("2027-02-15");
+    expect(addMonths("2026-03-10", 0)).toBe("2026-03-10");
+  });
+
+  it("splits the agreement into monthly instalments that add up to the total", () => {
+    const p = { license: "QBA" as const, hours: 100, months: 18, clientRate: 92.4, discount: 0 };
+    const items = installmentSchedule(p, "2026-12-08", 1, "TX1");
+    expect(items).toHaveLength(18);
+    expect(items[0]).toMatchObject({ id: "i1", status: "paid", paidAt: "2026-12-08", reference: "TX1", amount: 590.33, dueDate: "2026-12-08" });
+    expect(items[1]).toMatchObject({ status: "due", dueDate: "2027-01-08" });
+    expect(items[17]).toMatchObject({ amount: 590.39, dueDate: "2028-05-08" });
+    expect(Math.round(items.reduce((s, x) => s + x.amount, 0) * 100) / 100).toBe(10626);
+    expect(paidTotal(items)).toBe(590.33);
+  });
+
+  it("marks several instalments paid when paid ahead", () => {
+    const items = installmentSchedule({ license: "QASP-S", hours: 50, months: 12, clientRate: 108, discount: 0 }, "2026-12-08", 12);
+    expect(items.every((x) => x.status === "paid")).toBe(true);
+    expect(paidTotal(items)).toBe(6210);
+  });
+
+  it("flags unpaid instalments past due", () => {
+    expect(isOverdue({ status: "due", dueDate: "2026-12-01" }, "2026-12-08")).toBe(true);
+    expect(isOverdue({ status: "due", dueDate: "2026-12-08" }, "2026-12-08")).toBe(false);
+    expect(isOverdue({ status: "paid", dueDate: "2026-11-01" }, "2026-12-08")).toBe(false);
+  });
+
+  it("accepts only https payment links", () => {
+    expect(validPaymentLink("https://pay.example.com/x?id=1")).toBe(true);
+    expect(validPaymentLink("http://pay.example.com")).toBe(false);
+    expect(validPaymentLink("javascript:alert(1)")).toBe(false);
+    expect(validPaymentLink("")).toBe(false);
   });
 });

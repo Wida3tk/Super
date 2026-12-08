@@ -2,13 +2,13 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth/serverAuth";
+import { requireFinance } from "@/lib/auth/serverAuth";
 import type { Offer } from "@/lib/agreements/model";
 import { agreementFileName, offersCol, quoteFileName, renderAgreementPdf, renderQuotePdf } from "@/lib/agreements/server";
 
 /** Admin preview/download of a quote or agreement PDF at its current stage. */
 export async function GET(req: NextRequest) {
-  if (!(await requireAdmin())) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+  if (!(await requireFinance())) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const id = String(req.nextUrl.searchParams.get("id") || "").slice(0, 100);
   const kind = req.nextUrl.searchParams.get("kind") === "agreement" ? "agreement" : "quote";
   const snap = id ? await offersCol().doc(id).get() : null;

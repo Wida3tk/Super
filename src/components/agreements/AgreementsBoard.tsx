@@ -2,27 +2,32 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  DEFAULT_COMMISSION, LICENSES, LOG_LABEL, STATUS_LABEL, suggestedClientRate, supervisorHourlyRate, TIER_LABEL, totals,
-  type Offer, type OfferStatus, type SupervisorTier, type TraineeLicense,
+  DEFAULT_COMMISSION, isOverdue, LICENSES, LOG_LABEL, STATUS_LABEL, suggestedClientRate, supervisorHourlyRate, TIER_LABEL, totals,
+  type Installment, type Offer, type OfferStatus, type SupervisorTier, type TraineeLicense,
 } from "@/lib/agreements/model";
 import "@/styles/agreements.css";
 
 type SupervisorOption = { id: string; name: string; email: string; credential: string; licenseNo: string; tier: SupervisorTier; inCatalog: boolean };
+type Plan = { totalAmount: number; paidAmount: number; installments: Installment[]; traineeId: string | null };
 type Row = Omit<Offer, "quoteSignature" | "traineeSignature" | "supervisorSignature" | "traineeTokenHash" | "supervisorTokenHash">;
 
 const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
 const when = (iso?: string) => (iso ? new Intl.DateTimeFormat("ar-SA-u-nu-latn", { timeZone: "Asia/Riyadh", dateStyle: "medium", timeStyle: "short" }).format(new Date(iso)) : "");
-const FILTERS: { key: string; label: string; match: (s: OfferStatus) => boolean }[] = [
+const FILTERS: { key: string; label: string; match: (s: OfferStatus, overdue: boolean) => boolean }[] = [
   { key: "open", label: "قيد الإجراء", match: (s) => !["approved", "cancelled"].includes(s) },
-  { key: "review", label: "بانتظار اعتمادك", match: (s) => s === "admin_review" },
+  { key: "payment", label: "بانتظار السداد", match: (s) => s === "payment_pending" || s === "admin_review" },
   { key: "approved", label: "معتمدة", match: (s) => s === "approved" },
+  { key: "overdue", label: "أقساط متأخرة", match: (s, overdue) => s === "approved" && overdue },
   { key: "cancelled", label: "ملغاة", match: (s) => s === "cancelled" },
 ];
 const EMPTY = { traineeName: "", traineeEmail: "", traineePhone: "", license: "QBA" as TraineeLicense, supervisorId: "", credential: "", licenseNo: "", tier: "beginner" as SupervisorTier, hours: 100, months: 18, clientRate: 0, discount: 0 };
 
-/** Admin: issue quotes to new trainees, follow each one to a stamped agreement. */
+/** Admin and accountants: issue quotes to new trainees, follow each to payment, a stamped agreement and its instalments. */
 export default function AgreementsBoard() {
   const [offers, setOffers] = useState<Row[]>([]);
+  const [plans, setPlans] = useState<Record<string, Plan>>({});
+  const [isAdmin, setIsAdmin] = useState(false);
+  const [today, setToday] = useState("");
   const [supervisors, setSupervisors] = useState<SupervisorOption[]>([]);
   const [form, setForm] = useState(EMPTY);
   const [showForm, setShowForm] = useState(false);
@@ -36,6 +41,9 @@ export default function AgreementsBoard() {
     const data = await res.json();
     setOffers(data.offers);
     setSupervisors(data.supervisors);
+    setPlans(data.plans || {});
+    setIsAdmin(!!data.isAdmin);
+    setToday(data.today || "");
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -67,7 +75,7 @@ export default function AgreementsBoard() {
     const data = await res.json().catch(() => ({}));
     setBusy("");
     if (!res.ok || data.success === false) return setMsg({ ok: false, text: data.message || "تعذّر تنفيذ الإجراء." }), false;
-    setMsg({ ok: true, text: data.warning || ok });
+    setMsg({ ok: !data.warning, text: data.warning || data.message || ok });
     await load();
     return true;
   };
@@ -75,15 +83,16 @@ export default function AgreementsBoard() {
     if (await post({ action: "create", ...form }, "create", `أُرسل عرض السعر إلى ${form.traineeEmail}.`)) { setForm(EMPTY); setShowForm(false); }
   };
 
-  const shown = useMemo(() => offers.filter((o) => FILTERS.find((f) => f.key === filter)!.match(o.status)), [offers, filter]);
-  const counts = useMemo(() => Object.fromEntries(FILTERS.map((f) => [f.key, offers.filter((o) => f.match(o.status)).length])), [offers]);
+  const overdue = useCallback((o: Row) => !!o.planId && (plans[o.planId]?.installments || []).some((x) => isOverdue(x, today)), [plans, today]);
+  const shown = useMemo(() => offers.filter((o) => FILTERS.find((f) => f.key === filter)!.match(o.status, overdue(o))), [offers, filter, overdue]);
+  const counts = useMemo(() => Object.fromEntries(FILTERS.map((f) => [f.key, offers.filter((o) => f.match(o.status, overdue(o))).length])), [offers, overdue]);
 
   return (
     <div className="ag" dir="rtl">
       <div className="ag-head">
         <div>
           <h2>عروض الأسعار واتفاقيات الإشراف</h2>
-          <p>للمتدربين الجدد فقط: عرض السعر، ثم توقيع المتدرب، ثم المشرف، ثم ختمك واعتمادك. تُحفظ كل نسخة في Google Drive وتصل لبريد الأطراف و{" "}info@sulukera.com.</p>
+          <p>للمتدربين الجدد فقط: عرض السعر، ثم توقيع المتدرب، ثم المشرف، ثم رابط السداد. تأكيد السداد يعتمد الاتفاقية بالختم، ويفتح حساب المتدرب ويرسل له دعوة التفعيل، ويبدأ جدول الأقساط. تُحفظ كل نسخة في Google Drive وتصل لبريد الأطراف و{" "}info@sulukera.com.</p>
         </div>
         <button type="button" className="ag-btn is-primary" onClick={() => { setShowForm((v) => !v); if (!showForm) pickLicense(form.license); }}>{showForm ? "إغلاق" : "عرض سعر جديد"}</button>
       </div>
@@ -146,7 +155,8 @@ export default function AgreementsBoard() {
         {shown.length === 0 && <div className="ag-card ag-empty">لا يوجد شيء هنا.</div>}
         {shown.map((o) => {
           const tt = totals(o.pricing);
-          const pill = o.status === "approved" ? "is-done" : o.status === "cancelled" ? "is-off" : o.status === "admin_review" ? "is-act" : "";
+          const pill = o.status === "approved" ? "is-done" : o.status === "cancelled" ? "is-off" : o.status === "admin_review" || o.status === "payment_pending" ? "is-act" : "";
+          const plan = o.planId ? plans[o.planId] : undefined;
           return (
             <article key={o.id} className="ag-card">
               <div className="ag-item">
@@ -155,16 +165,20 @@ export default function AgreementsBoard() {
                   <p>{o.quoteNo} · {LICENSES[o.pricing.license].label} · المشرف {o.supervisor.name} · {money(tt.monthly)} ر.س شهريًا × {o.pricing.months} · الإجمالي {money(tt.total)} ر.س</p>
                   <p dir="ltr" style={{ textAlign: "right" }}>{o.trainee.email} · {o.trainee.phone}</p>
                   {o.driveError && <p style={{ color: "#a61d1d" }}>تعذّر الحفظ في Google Drive.</p>}
+                  {o.provisionNote && <p style={{ color: "#9a5b00" }}>{o.provisionNote}</p>}
+                  {o.status === "approved" && o.traineeId && isAdmin && <p><a href={`/ar/admin/trainees/${o.traineeId}`}>ملف المتدرب في المنصة</a></p>}
                 </div>
                 <div className="ag-actions" style={{ marginTop: 0 }}>
                   <a className="ag-btn" href={`/api/admin/agreements/pdf?id=${o.id}&kind=quote`} target="_blank" rel="noreferrer">عرض السعر</a>
                   {o.status !== "quote_sent" && <a className="ag-btn" href={`/api/admin/agreements/pdf?id=${o.id}&kind=agreement`} target="_blank" rel="noreferrer">الاتفاقية</a>}
-                  {o.status === "admin_review" && <button type="button" className="ag-btn is-primary" disabled={!!busy} onClick={() => confirm("اعتماد الاتفاقية بختم سلوكيرا وإرسال النسخ النهائية للمتدرب والمشرف والإدارة؟") && post({ action: "approve", id: o.id }, o.id, "اعتُمدت الاتفاقية وأُرسلت النسخ.")}>{busy === o.id ? "جارٍ الاعتماد…" : "اختم واعتمد"}</button>}
+                  {o.status === "admin_review" && isAdmin && <button type="button" className="ag-btn is-primary" disabled={!!busy} onClick={() => confirm("اعتماد الاتفاقية بختم سلوكيرا وإرسال النسخ النهائية للمتدرب والمشرف والإدارة؟") && post({ action: "approve", id: o.id }, o.id, "اعتُمدت الاتفاقية وأُرسلت النسخ.")}>{busy === o.id ? "جارٍ الاعتماد…" : "اختم واعتمد"}</button>}
                   {!["approved", "cancelled"].includes(o.status) && <button type="button" className="ag-btn" disabled={!!busy} onClick={() => post({ action: "resend", id: o.id }, o.id, "أُعيد إرسال الرابط.")}>إعادة الإرسال</button>}
                   {o.driveError && <button type="button" className="ag-btn" disabled={!!busy} onClick={() => post({ action: "retry_drive", id: o.id }, o.id, "حُفظ في Google Drive.")}>أعد الحفظ في الدرايف</button>}
                   {!["approved", "cancelled"].includes(o.status) && <button type="button" className="ag-btn is-danger" disabled={!!busy} onClick={() => { const reason = prompt("سبب الإلغاء (اختياري):"); if (reason !== null) void post({ action: "cancel", id: o.id, reason }, o.id, "أُلغي العرض."); }}>إلغاء</button>}
                 </div>
               </div>
+              {o.status === "payment_pending" && <PaymentStep offer={o} today={today} busy={busy} post={post} />}
+              {plan && <InstallmentsTable offer={o} plan={plan} today={today} busy={busy} post={post} />}
               <ul className="ag-log">
                 {o.log.filter((l) => !l.e.endsWith("_viewed") || o.status !== "approved").slice(-4).map((l, i) => <li key={i}>{when(l.at)}: {LOG_LABEL[l.e] || l.e} ({l.who})</li>)}
               </ul>
@@ -173,5 +187,79 @@ export default function AgreementsBoard() {
         })}
       </div>
     </div>
+  );
+}
+
+type Post = (body: Record<string, unknown>, label: string, ok: string) => Promise<boolean>;
+
+/** After both signatures: send the payment link, then confirm the payment. */
+function PaymentStep({ offer, today, busy, post }: { offer: Row; today: string; busy: string; post: Post }) {
+  const [url, setUrl] = useState(offer.paymentLink || "");
+  const [paidAt, setPaidAt] = useState(today);
+  const [paidCount, setPaidCount] = useState(1);
+  const [reference, setReference] = useState("");
+  useEffect(() => { if (!paidAt && today) setPaidAt(today); }, [today, paidAt]);
+  const t = totals(offer.pricing);
+  const confirmPayment = () => {
+    const text = `تأكيد سداد ${paidCount} ${paidCount === 1 ? "قسط" : "أقساط"} من ${offer.trainee.name}؟\n\nسيتم: اعتماد الاتفاقية بالختم وإرسالها، وفتح حساب المتدرب وربطه بمشرفه وإرسال دعوة التفعيل، وبدء جدول الأقساط.`;
+    if (confirm(text)) void post({ action: "confirm_payment", id: offer.id, paidAt, paidCount, reference }, offer.id, "اعتُمدت الاتفاقية وفُتح حساب المتدرب.");
+  };
+  return (
+    <div className="ag-pay">
+      <div className="ag-form">
+        <label>رابط السداد{offer.paymentLinkSentAt ? <small>أُرسل {when(offer.paymentLinkSentAt)}</small> : <small>يصل المتدرب بالإيميل ويظهر له في صفحة الاتفاقية. القسط الأول {money(t.monthly)} ر.س.</small>}
+          <input type="url" dir="ltr" placeholder="https://" value={url} onChange={(e) => setUrl(e.target.value)} />
+        </label>
+      </div>
+      <div className="ag-actions">
+        <button type="button" className="ag-btn" disabled={!!busy || !url.trim()} onClick={() => post({ action: "payment_link", id: offer.id, url: url.trim() }, offer.id, "أُرسل رابط السداد للمتدرب.")}>{offer.paymentLink ? "تحديث الرابط وإرساله" : "أرسل رابط السداد"}</button>
+      </div>
+      <div className="ag-form" style={{ marginTop: 12 }}>
+        <label>تاريخ السداد<input type="date" max={today} value={paidAt} onChange={(e) => setPaidAt(e.target.value)} /></label>
+        <label>عدد الأقساط المدفوعة<input type="number" min={1} max={offer.pricing.months} value={paidCount} onChange={(e) => setPaidCount(Number(e.target.value))} /><small>{paidCount >= offer.pricing.months ? "المبلغ كاملًا" : `${money(paidCount * t.monthly)} ر.س تقريبًا`}</small></label>
+        <label>مرجع العملية (اختياري)<input dir="ltr" value={reference} onChange={(e) => setReference(e.target.value)} /></label>
+      </div>
+      <div className="ag-actions">
+        <button type="button" className="ag-btn is-primary" disabled={!!busy || !paidAt} onClick={confirmPayment}>{busy === offer.id ? "جارٍ التأكيد…" : "تأكيد السداد واعتماد الاتفاقية"}</button>
+      </div>
+    </div>
+  );
+}
+
+/** The agreement's monthly instalments: mark paid, undo, or send a payment link. */
+function InstallmentsTable({ offer, plan, today, busy, post }: { offer: Row; plan: Plan; today: string; busy: string; post: Post }) {
+  const balance = Math.max(0, Math.round((plan.totalAmount - plan.paidAmount) * 100) / 100);
+  const markPaid = (x: Installment) => {
+    const day = prompt(`تاريخ سداد ${x.title} (YYYY-MM-DD):`, today);
+    if (day === null) return;
+    const reference = prompt("مرجع العملية (اختياري):", "") ?? "";
+    void post({ action: "installment_paid", id: offer.id, installmentId: x.id, paidAt: day.trim(), reference }, `${offer.id}:${x.id}`, `سُجّل سداد ${x.title}.`);
+  };
+  const sendLink = (x: Installment) => {
+    const url = prompt(`رابط سداد ${x.title}:`, x.paymentLink || "https://");
+    if (url) void post({ action: "installment_link", id: offer.id, installmentId: x.id, url: url.trim() }, `${offer.id}:${x.id}`, `أُرسل رابط سداد ${x.title} للمتدرب.`);
+  };
+  return (
+    <details className="ag-plan">
+      <summary>الأقساط: المدفوع {money(plan.paidAmount)} من {money(plan.totalAmount)} ر.س · المتبقي {money(balance)} ر.س</summary>
+      <div className="ag-table" role="table" aria-label="جدول الأقساط">
+        {plan.installments.map((x) => {
+          const late = isOverdue(x, today);
+          return (
+            <div key={x.id} role="row" className={late ? "is-late" : ""}>
+              <span role="cell"><b>{x.title}</b></span>
+              <span role="cell">{money(x.amount)} ر.س</span>
+              <span role="cell">يستحق {x.dueDate}</span>
+              <span role="cell"><span className={`ag-pill ${x.status === "paid" ? "is-done" : late ? "is-late" : ""}`}>{x.status === "paid" ? `مدفوع ${x.paidAt || ""}` : late ? "متأخر" : "مستحق"}</span>{x.paymentLinkSentAt && x.status !== "paid" ? <small> · أُرسل الرابط</small> : null}</span>
+              <span role="cell" className="ag-row-actions">
+                {x.status !== "paid" && <button type="button" className="ag-btn is-sm" disabled={!!busy} onClick={() => markPaid(x)}>تم السداد</button>}
+                {x.status !== "paid" && <button type="button" className="ag-btn is-sm" disabled={!!busy} onClick={() => sendLink(x)}>رابط سداد</button>}
+                {x.status === "paid" && <button type="button" className="ag-btn is-sm" disabled={!!busy} onClick={() => confirm(`التراجع عن سداد ${x.title}؟`) && post({ action: "installment_unpaid", id: offer.id, installmentId: x.id }, `${offer.id}:${x.id}`, `أُعيد ${x.title} إلى مستحق.`)}>تراجع</button>}
+              </span>
+            </div>
+          );
+        })}
+      </div>
+    </details>
   );
 }

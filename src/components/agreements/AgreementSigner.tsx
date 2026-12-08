@@ -6,16 +6,18 @@ import "@/styles/agreements.css";
 
 type View = {
   role: "trainee" | "supervisor";
-  step: "accept_quote" | "sign" | "waiting" | "done" | "expired" | "cancelled";
+  step: "accept_quote" | "sign" | "pay" | "waiting" | "done" | "expired" | "cancelled";
+  status: string;
   statusLabel: string;
   name: string;
   quoteNo: string;
   agreementNo: string;
   html: string;
   hasQuote: boolean;
+  paymentLink: string;
 };
 
-const TRAINEE_STEPS = ["عرض السعر", "توقيع الاتفاقية", "توقيع المشرف", "اعتماد الإدارة"];
+const TRAINEE_STEPS = ["عرض السعر", "توقيع الاتفاقية", "توقيع المشرف", "السداد"];
 
 /** The signer's page, opened from the emailed link: read, then accept the quote or sign the agreement. */
 export default function AgreementSigner({ token }: { token: string }) {
@@ -56,7 +58,7 @@ export default function AgreementSigner({ token }: { token: string }) {
   if (error) return <main className="as" dir="rtl"><Top /><div className="as-msg"><h1>تعذّر فتح الرابط</h1><p>{error}</p></div></main>;
   if (!view) return <main className="as" dir="rtl"><Top /><div className="as-msg"><p>جارٍ التحميل…</p></div></main>;
 
-  const stepIndex = view.step === "accept_quote" ? 0 : view.step === "sign" && view.role === "trainee" ? 1 : view.role === "supervisor" && view.step === "sign" ? 2 : -1;
+  const stepIndex = view.step === "accept_quote" ? 0 : view.step === "sign" && view.role === "trainee" ? 1 : view.step === "pay" ? 3 : view.status === "supervisor_signing" ? 2 : -1;
   const canSubmit = !!signature && agree && (view.step !== "accept_quote" || /^[12]\d{9}$/.test(nationalId)) && !busy;
   const pdfLink = (kind: string) => `/api/agreements/pdf?t=${encodeURIComponent(token)}&kind=${kind}`;
 
@@ -74,11 +76,24 @@ export default function AgreementSigner({ token }: { token: string }) {
         {view.step === "cancelled" && <div className="as-msg"><h1>أُلغي هذا العرض</h1><p>تواصل مع إدارة سلوكيرا على info@sulukera.com إذا احتجت عرضًا جديدًا.</p></div>}
         {view.step === "expired" && <div className="as-msg"><h1>انتهت صلاحية العرض</h1><p>تواصل مع إدارة سلوكيرا على info@sulukera.com لإرسال عرض محدّث.</p></div>}
         {view.step === "waiting" && <p className="ag-note is-info">{view.statusLabel}. سيصلك إيميل عند اكتمال الخطوات.</p>}
-        {view.step === "done" && <p className="ag-note is-ok">اكتملت الاتفاقية واعتمدتها الإدارة، ووصلت النسخة النهائية إلى بريدك.</p>}
+        {view.step === "done" && <p className="ag-note is-ok">{view.role === "trainee" ? "اكتملت الاتفاقية واعتُمدت، ووصلت النسخة النهائية ورابط تفعيل حسابك إلى بريدك." : "اكتملت الاتفاقية واعتمدتها الإدارة، ووصلت النسخة النهائية إلى بريدك."}</p>}
+        {view.step === "pay" && (
+          <section className="as-sign" aria-labelledby="as-pay-h">
+            <h2 id="as-pay-h">السداد</h2>
+            {view.paymentLink ? (
+              <>
+                <p>اكتملت التواقيع. ادفع القسط الأول من الرابط التالي، وبعد تأكيد السداد تصلك الاتفاقية المعتمدة ورابط تفعيل حسابك.</p>
+                <div className="ag-actions" style={{ marginTop: 0 }}><a className="ag-btn is-primary" href={view.paymentLink} target="_blank" rel="noopener noreferrer">ادفع الآن</a></div>
+              </>
+            ) : (
+              <p>اكتملت التواقيع. سيصلك رابط السداد على بريدك قريبًا، وبعد تأكيد السداد تصلك الاتفاقية المعتمدة ورابط تفعيل حسابك.</p>
+            )}
+          </section>
+        )}
 
         {view.html && <iframe className="as-doc" title={view.step === "accept_quote" ? "عرض السعر" : "اتفاقية خدمة الإشراف"} srcDoc={view.html} sandbox="" />}
 
-        {(view.step === "waiting" || view.step === "done") && (
+        {(view.step === "waiting" || view.step === "done" || view.step === "pay") && (
           <div className="ag-actions">
             {view.hasQuote && <a className="ag-btn" href={pdfLink("quote")}>تحميل عرض السعر</a>}
             <a className="ag-btn" href={pdfLink("agreement")}>تحميل الاتفاقية</a>
