@@ -2,15 +2,16 @@ export const runtime = "nodejs";
 export const maxDuration = 60;
 
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth/serverAuth";
+import { requireFinance } from "@/lib/auth/serverAuth";
 import { adminDb } from "@/lib/firebase/admin";
 import {
-  LICENSES, pricingErrors, QUOTE_VALID_DAYS, SUPERVISOR_CATALOG, supervisorHourlyRate, validEmail,
-  type Offer, type Pricing, type SupervisorTier, type TraineeLicense,
+  LICENSES, paidTotal, pricingErrors, QUOTE_VALID_DAYS, SUPERVISOR_CATALOG, supervisorHourlyRate, validEmail, validPaymentLink,
+  type Installment, type Offer, type Pricing, type SupervisorTier, type TraineeLicense,
 } from "@/lib/agreements/model";
 import {
   addDays, afterApproved, afterSupervisorSigned, afterTraineeSigned, clientMeta, fingerprint, logEntry,
-  newToken, notifyQuoteSent, numbersFor, nextSequence, offersCol, remindTraineeToSign, retryDrive, yearInRiyadh,
+  newToken, notifyInstallmentLink, notifyPaymentLink, notifyQuoteSent, numbersFor, nextSequence, offersCol, plansCol,
+  provisionTrainee, remindTraineeToSign, retryDrive, riyadhDay, yearInRiyadh,
 } from "@/lib/agreements/server";
 
 const clean = (v: unknown, max = 200) => String(v ?? "").trim().slice(0, max);
@@ -24,8 +25,8 @@ function summary(o: Offer) {
 }
 
 export async function GET() {
-  const admin = await requireAdmin();
-  if (!admin) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+  const finance = await requireFinance();
+  if (!finance) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const [offers, supervisors] = await Promise.all([
     offersCol().get(),
     adminDb.collection("supervisors").select("name", "email", "isActive", "isDemo", "accountType", "credential", "credentialType", "credentialNumber").get(),
@@ -47,12 +48,16 @@ export async function GET() {
   const list = offers.docs
     .map((d) => summary({ id: d.id, ...d.data() } as Offer))
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
-  return NextResponse.json({ offers: list, supervisors: options, licenses: LICENSES });
+  const planIds = [...new Set(list.map((o) => o.planId).filter(Boolean) as string[])];
+  const planDocs = planIds.length ? await adminDb.getAll(...planIds.map((id) => plansCol().doc(id))) : [];
+  const plans = Object.fromEntries(planDocs.filter((d) => d.exists).map((d) => [d.id, d.data()]));
+  return NextResponse.json({ offers: list, supervisors: options, licenses: LICENSES, plans, isAdmin: finance.isAdmin, today: riyadhDay() });
 }
 
 export async function POST(req: NextRequest) {
-  const admin = await requireAdmin();
-  if (!admin) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+  const finance = await requireFinance();
+  if (!finance) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
+  const admin = finance.user;
   const body = await req.json().catch(() => ({}));
   const actor = admin.email || ADMIN_LABEL;
   const meta = clientMeta(req.headers);
@@ -82,7 +87,7 @@ export async function POST(req: NextRequest) {
     const offer: Offer = {
       id: ref.id, status: "quote_sent", quoteNo, agreementNo, createdAt: now, updatedAt: now, createdBy: admin.uid,
       validUntil: addDays(QUOTE_VALID_DAYS), trainee, supervisor, pricing, traineeTokenHash: hash, supervisorTokenHash: "",
-      log: [logEntry("created", actor, "الإدارة", meta)],
+      log: [logEntry("created", actor, finance.name, meta)],
     };
     const { id: _id, ...data } = offer;
     void _id;
@@ -103,14 +108,14 @@ export async function POST(req: NextRequest) {
 
   if (body.action === "cancel") {
     if (offer.status === "approved" || offer.status === "cancelled") return NextResponse.json({ error: "LOCKED", message: "لا يمكن إلغاؤه." }, { status: 409 });
-    await ref.update({ status: "cancelled", cancelledAt: now, cancelReason: clean(body.reason, 300), traineeTokenHash: "", supervisorTokenHash: "", updatedAt: now, log: [...offer.log, logEntry("cancelled", actor, "الإدارة", meta)] });
+    await ref.update({ status: "cancelled", cancelledAt: now, cancelReason: clean(body.reason, 300), traineeTokenHash: "", supervisorTokenHash: "", updatedAt: now, log: [...offer.log, logEntry("cancelled", actor, finance.name, meta)] });
     return NextResponse.json({ success: true });
   }
 
   // A fresh link for whoever is next; the old link stops working.
   if (body.action === "resend") {
     const { token, hash } = newToken();
-    const fresh = { ...offer, log: [...offer.log, logEntry("resent", actor, "الإدارة", meta)], updatedAt: now };
+    const fresh = { ...offer, log: [...offer.log, logEntry("resent", actor, finance.name, meta)], updatedAt: now };
     if (offer.status === "quote_sent" || offer.status === "trainee_signing") {
       const validUntil = offer.status === "quote_sent" ? addDays(QUOTE_VALID_DAYS) : offer.validUntil;
       await ref.update({ traineeTokenHash: hash, validUntil, log: fresh.log, updatedAt: now });
@@ -121,6 +126,10 @@ export async function POST(req: NextRequest) {
       await afterTraineeSigned(fresh, token);
     } else if (offer.status === "admin_review") {
       await afterSupervisorSigned(fresh);
+    } else if (offer.status === "payment_pending") {
+      if (!offer.paymentLink) return NextResponse.json({ error: "NO_LINK", message: "أضف رابط السداد أولًا." }, { status: 409 });
+      await ref.update({ log: fresh.log, updatedAt: now });
+      await notifyPaymentLink(fresh, offer.paymentLink);
     } else return NextResponse.json({ error: "LOCKED", message: "لا يوجد ما يُرسل." }, { status: 409 });
     return NextResponse.json({ success: true });
   }
@@ -129,13 +138,102 @@ export async function POST(req: NextRequest) {
     const result = await adminDb.runTransaction(async (tx) => {
       const current = (await tx.get(ref)).data() as Offer;
       if (current.status !== "admin_review") return null;
-      const approved: Offer = { ...current, id: offer.id, status: "approved", approvedAt: now, approvedBy: actor, updatedAt: now, log: [...current.log, logEntry("approved", actor, "الإدارة", meta)] };
+      const approved: Offer = { ...current, id: offer.id, status: "approved", approvedAt: now, approvedBy: actor, updatedAt: now, log: [...current.log, logEntry("approved", actor, finance.name, meta)] };
       approved.fingerprint = fingerprint(approved);
       tx.update(ref, { status: approved.status, approvedAt: now, approvedBy: actor, updatedAt: now, log: approved.log, fingerprint: approved.fingerprint });
       return approved;
     });
     if (!result) return NextResponse.json({ error: "WRONG_STATUS", message: "الاتفاقية ليست بانتظار الاعتماد." }, { status: 409 });
     await afterApproved(result);
+    return NextResponse.json({ success: true });
+  }
+
+  if (body.action === "payment_link") {
+    const url = clean(body.url, 1000);
+    if (offer.status !== "payment_pending") return NextResponse.json({ error: "WRONG_STATUS", message: "الاتفاقية ليست بانتظار السداد." }, { status: 409 });
+    if (!validPaymentLink(url)) return NextResponse.json({ error: "INVALID_LINK", message: "أدخل رابط سداد صحيحًا يبدأ بـ https://" }, { status: 400 });
+    const log = [...offer.log, logEntry("payment_link_sent", actor, finance.name, meta)];
+    await ref.update({ paymentLink: url, paymentLinkSentAt: now, updatedAt: now, log });
+    try {
+      await notifyPaymentLink({ ...offer, paymentLink: url }, url);
+    } catch (e) {
+      console.error("[agreements] payment link email:", e);
+      return NextResponse.json({ success: true, warning: "انحفظ الرابط ويظهر للمتدرب في صفحة الاتفاقية، لكن تعذّر إرسال الإيميل." });
+    }
+    return NextResponse.json({ success: true });
+  }
+
+  // The first payment is in: stamp the agreement, open the trainee's account and start the plan.
+  if (body.action === "confirm_payment") {
+    const paidDay = clean(body.paidAt, 10);
+    const paidCount = Math.floor(num(body.paidCount || 1));
+    const reference = clean(body.reference, 120);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(paidDay) || paidDay > riyadhDay())
+      return NextResponse.json({ error: "INVALID_DATE", message: "تاريخ السداد غير صحيح." }, { status: 400 });
+    if (!(paidCount >= 1 && paidCount <= offer.pricing.months))
+      return NextResponse.json({ error: "INVALID_COUNT", message: `عدد الأقساط المدفوعة بين 1 و${offer.pricing.months}.` }, { status: 400 });
+    const result = await adminDb.runTransaction(async (tx) => {
+      const current = (await tx.get(ref)).data() as Offer;
+      if (current.status !== "payment_pending") return null;
+      const log = [...current.log, logEntry("payment_confirmed", actor, finance.name, meta), logEntry("approved", actor, finance.name, meta)];
+      const approved: Offer = { ...current, id: offer.id, status: "approved", approvedAt: now, approvedBy: actor, paidAt: paidDay, paidInstallments: paidCount, paymentReference: reference, updatedAt: now, log };
+      approved.fingerprint = fingerprint(approved);
+      tx.update(ref, { status: "approved", approvedAt: now, approvedBy: actor, paidAt: paidDay, paidInstallments: paidCount, paymentReference: reference, updatedAt: now, log, fingerprint: approved.fingerprint });
+      return approved;
+    });
+    if (!result) return NextResponse.json({ error: "WRONG_STATUS", message: "الاتفاقية ليست بانتظار السداد." }, { status: 409 });
+    let opened: Awaited<ReturnType<typeof provisionTrainee>>;
+    try {
+      opened = await provisionTrainee(result, { paidDay, paidCount, reference });
+    } catch (e) {
+      console.error("[agreements] provision:", e);
+      await ref.update({ provisionNote: "تعذّر فتح حساب المتدرب تلقائيًا؛ أضفه يدويًا." });
+      await afterApproved(result);
+      return NextResponse.json({ success: true, warning: "اعتُمدت الاتفاقية، لكن تعذّر فتح حساب المتدرب تلقائيًا. أضفه يدويًا." });
+    }
+    await ref.update({ traineeId: opened.traineeId || null, planId: opened.planId, provisionNote: opened.note || null });
+    await afterApproved(result);
+    const done = opened.invited ? "اعتُمدت الاتفاقية، وفُتح حساب المتدرب ووصلته دعوة التفعيل." : `اعتُمدت الاتفاقية. ${opened.note}`;
+    return NextResponse.json({ success: true, message: done, warning: opened.invited ? "" : opened.note });
+  }
+
+  // Instalments after the first: mark paid (or undo) and send a payment link.
+  if (body.action === "installment_paid" || body.action === "installment_unpaid" || body.action === "installment_link") {
+    if (!offer.planId) return NextResponse.json({ error: "NO_PLAN", message: "لا توجد خطة أقساط لهذه الاتفاقية." }, { status: 404 });
+    const planRef = plansCol().doc(offer.planId);
+    const plan = (await planRef.get()).data();
+    const items = (plan?.installments || []) as Installment[];
+    const index = items.findIndex((x) => x.id === clean(body.installmentId, 20));
+    if (!plan || index < 0) return NextResponse.json({ error: "NOT_FOUND", message: "القسط غير موجود." }, { status: 404 });
+    const item = { ...items[index] };
+    if (body.action === "installment_link") {
+      const url = clean(body.url, 1000);
+      if (!validPaymentLink(url)) return NextResponse.json({ error: "INVALID_LINK", message: "أدخل رابط سداد صحيحًا يبدأ بـ https://" }, { status: 400 });
+      if (item.status === "paid") return NextResponse.json({ error: "PAID", message: "هذا القسط مدفوع." }, { status: 409 });
+      item.paymentLink = url;
+      item.paymentLinkSentAt = now;
+    } else if (body.action === "installment_paid") {
+      const paidDay = clean(body.paidAt, 10) || riyadhDay();
+      if (!/^\d{4}-\d{2}-\d{2}$/.test(paidDay) || paidDay > riyadhDay()) return NextResponse.json({ error: "INVALID_DATE", message: "تاريخ السداد غير صحيح." }, { status: 400 });
+      item.status = "paid";
+      item.paidAt = paidDay;
+      const reference = clean(body.reference, 120);
+      if (reference) item.reference = reference;
+    } else {
+      item.status = "due";
+      delete item.paidAt;
+      delete item.reference;
+    }
+    const next = items.map((x, i) => (i === index ? item : x));
+    await planRef.update({ installments: next, paidAmount: paidTotal(next), syncedAt: now, updatedBy: actor });
+    if (body.action === "installment_link") {
+      try {
+        await notifyInstallmentLink(offer, item, item.paymentLink!);
+      } catch (e) {
+        console.error("[agreements] installment link email:", e);
+        return NextResponse.json({ success: true, warning: "انحفظ الرابط ويظهر للمتدرب في حسابه، لكن تعذّر إرسال الإيميل." });
+      }
+    }
     return NextResponse.json({ success: true });
   }
 

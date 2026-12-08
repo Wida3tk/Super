@@ -6,6 +6,7 @@ import { COMPETENCY_COLLECTION } from "@/lib/competency/model";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { withDeadline } from "@/lib/asyncDeadline";
 import { ASSISTANT_ROLE, validAssistantScope } from "@/lib/auth/assistantPolicy";
+import { ACCOUNTANT_ROLE, ACCOUNTANTS } from "@/lib/auth/accountantPolicy";
 import {
   enforceRateLimit,
   getRequestIdentifier,
@@ -51,7 +52,7 @@ export async function POST(request: NextRequest) {
 
     const email = decoded.email?.trim().toLowerCase() || "";
     const isAdmin = email === process.env.ADMIN_EMAIL?.trim().toLowerCase();
-    let role: "admin" | "administrative_assistant" | "supervisor" | "trainee" | "candidate" | "client" | "unknown" =
+    let role: "admin" | "administrative_assistant" | "accountant" | "supervisor" | "trainee" | "candidate" | "client" | "unknown" =
       isAdmin ? "admin" : "unknown";
     // The signed-in account, to record its first sign-in once the session is granted.
     let account: { collection: "trainees" | "supervisors"; doc?: FirebaseFirestore.QueryDocumentSnapshot } | null = null;
@@ -61,6 +62,11 @@ export async function POST(request: NextRequest) {
       if (!assistant || assistant.active !== true || assistant.role !== ASSISTANT_ROLE || assistant.email !== email || !validAssistantScope(assistant))
         return NextResponse.json({ error: "ACCOUNT_DISABLED" }, { status: 403 });
       role = ASSISTANT_ROLE;
+    } else if (!isAdmin && decoded.role === ACCOUNTANT_ROLE) {
+      const accountant = (await withDeadline(adminDb.collection(ACCOUNTANTS).doc(decoded.uid).get(), 8000)).data();
+      if (!accountant || accountant.active !== true || String(accountant.email || "").trim().toLowerCase() !== email)
+        return NextResponse.json({ error: "ACCOUNT_DISABLED" }, { status: 403 });
+      role = ACCOUNTANT_ROLE;
     } else if (!isAdmin && email) {
       const supervisor = await withDeadline(adminDb
           .collection("supervisors")
@@ -90,6 +96,8 @@ export async function POST(request: NextRequest) {
     }
     if (portal === "assistant" && role !== ASSISTANT_ROLE)
       return NextResponse.json({ error: "ASSISTANT_ONLY" }, { status: 403 });
+    if (portal === "finance" && role !== ACCOUNTANT_ROLE)
+      return NextResponse.json({ error: "FINANCE_ONLY" }, { status: 403 });
 
     if (account?.doc) {
       try { await withDeadline(markSignedIn(account.collection, account.doc.id, account.doc.data()), 5000); }

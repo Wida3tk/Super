@@ -1,5 +1,6 @@
 // Supervision quotes and agreements for NEW trainees: the quote, then the agreement signed by the
-// trainee, then the supervisor, then stamped by the admin. Pure logic only (no I/O) so it is testable.
+// trainee, then the supervisor, then the first payment; confirming it stamps the agreement and
+// opens the trainee's account. Pure logic only (no I/O) so it is testable.
 
 export type TraineeLicense = "QBA" | "QASP-S" | "ABAT";
 export type SupervisorTier = "beginner" | "expert";
@@ -7,14 +8,16 @@ export type OfferStatus =
   | "quote_sent" // waiting for the trainee to accept the quote
   | "trainee_signing" // quote accepted, agreement waiting for the trainee
   | "supervisor_signing" // trainee signed, waiting for the supervisor
-  | "admin_review" // both signed, waiting for the admin stamp
-  | "approved" // stamped, PDF saved to Drive and emailed
+  | "payment_pending" // both signed, waiting for the payment link and its confirmation
+  | "admin_review" // both signed, waiting for the admin stamp (offers signed before payments existed)
+  | "approved" // paid and stamped, PDF saved to Drive and emailed, trainee account opened
   | "cancelled";
 
 export const STATUS_LABEL: Record<OfferStatus, string> = {
   quote_sent: "بانتظار موافقة المتدرب على العرض",
   trainee_signing: "بانتظار توقيع المتدرب",
   supervisor_signing: "بانتظار توقيع المشرف",
+  payment_pending: "بانتظار السداد",
   admin_review: "بانتظار اعتماد الإدارة",
   approved: "معتمدة",
   cancelled: "ملغاة",
@@ -125,7 +128,8 @@ export function nextActor(status: OfferStatus): "trainee" | "supervisor" | "admi
 export const NEXT_STATUS: Partial<Record<OfferStatus, OfferStatus>> = {
   quote_sent: "trainee_signing",
   trainee_signing: "supervisor_signing",
-  supervisor_signing: "admin_review",
+  supervisor_signing: "payment_pending",
+  payment_pending: "approved",
   admin_review: "approved",
 };
 
@@ -170,8 +174,64 @@ export type Offer = {
   driveError?: string;
   cancelledAt?: string;
   cancelReason?: string;
+  /** Payment link the accountant sends after both signatures. */
+  paymentLink?: string;
+  paymentLinkSentAt?: string;
+  /** Set when the accountant confirms the first payment. */
+  paidAt?: string;
+  paidInstallments?: number;
+  paymentReference?: string;
+  /** The trainee account opened on confirmation, or why it was not. */
+  traineeId?: string;
+  planId?: string;
+  provisionNote?: string;
   log: LogEntry[];
 };
+
+export type InstallmentStatus = "due" | "paid" | "cancelled";
+export type Installment = { id: string; title: string; amount: number; dueDate: string; status: InstallmentStatus; paidAt?: string; paymentLink?: string; paymentLinkSentAt?: string; reference?: string };
+
+/** Adds whole months to a YYYY-MM-DD date, clamping to the month's last day. */
+export function addMonths(day: string, months: number) {
+  const [y, m, d] = day.split("-").map(Number);
+  const first = new Date(Date.UTC(y, m - 1 + months, 1));
+  const last = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+  first.setUTCDate(Math.min(d, last));
+  return first.toISOString().slice(0, 10);
+}
+
+/**
+ * The monthly schedule of an agreement: one instalment a month from the first payment, the last one
+ * settling the remainder. The first `paidCount` are marked paid on `startDay`.
+ */
+export function installmentSchedule(p: Pricing, startDay: string, paidCount = 1, reference = ""): Installment[] {
+  const t = totals(p);
+  const count = Math.max(0, Math.min(p.months, Math.floor(paidCount)));
+  return Array.from({ length: p.months }, (_, i) => {
+    const paid = i < count;
+    return {
+      id: `i${i + 1}`,
+      title: `القسط ${i + 1}`,
+      amount: i === p.months - 1 ? t.lastMonthly : t.monthly,
+      dueDate: addMonths(startDay, i),
+      status: paid ? "paid" : "due",
+      ...(paid ? { paidAt: startDay, ...(reference ? { reference } : {}) } : {}),
+    };
+  });
+}
+
+export const paidTotal = (items: Installment[]) => r2(items.filter((x) => x.status === "paid").reduce((sum, x) => sum + x.amount, 0));
+/** Unpaid and past its due date (dates as YYYY-MM-DD in Riyadh). */
+export const isOverdue = (x: Pick<Installment, "status" | "dueDate">, today: string) => x.status === "due" && x.dueDate < today;
+/** A payment link the trainee can open: https only. */
+export function validPaymentLink(value: unknown): value is string {
+  if (typeof value !== "string" || value.length > 1000) return false;
+  try {
+    return new URL(value).protocol === "https:";
+  } catch {
+    return false;
+  }
+}
 
 /** Signing-log events shown in the PDF the parties receive; everything else stays internal. */
 export const PUBLIC_LOG_EVENTS = ["created", "quote_accepted", "trainee_signed", "supervisor_signed", "approved"];
@@ -185,6 +245,8 @@ export const LOG_LABEL: Record<string, string> = {
   supervisor_viewed: "فتح المشرف الاتفاقية",
   supervisor_signed: "وقّع المشرف الاتفاقية",
   approved: "اعتمدت منصة سلوكيرا الاتفاقية وختمتها",
+  payment_link_sent: "أرسل رابط السداد",
+  payment_confirmed: "أكّد السداد",
   resent: "أعاد إرسال الرابط",
   cancelled: "ألغى العرض",
 };

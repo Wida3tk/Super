@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, randomBytes } from "crypto";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
+import { ACCOUNTANTS } from "./accountantPolicy";
 import { sendSupervisorInvitationEmail, sendTraineeActivationEmail } from "@/lib/email/emailService";
 
 /**
@@ -75,5 +76,10 @@ export async function activationLink(token: string) {
     const code = new URL(link).searchParams.get("oobCode");
     return code ? `${appUrl()}/ar/setup-password?oobCode=${encodeURIComponent(code)}` : link;
   }
-  return null;
+  // Accountants are invited the same way (see /api/admin/accountants).
+  const accountant = (await adminDb.collection(ACCOUNTANTS).where("inviteTokenHash", "==", hash).limit(1).get()).docs[0]?.data();
+  if (!accountant?.email || accountant.active !== true || String(accountant.inviteExpiresAt || "") < new Date().toISOString()) return null;
+  const link = await adminAuth.generatePasswordResetLink(String(accountant.email).trim().toLowerCase());
+  const code = new URL(link).searchParams.get("oobCode");
+  return code ? `${appUrl()}/ar/setup-password?oobCode=${encodeURIComponent(code)}` : link;
 }

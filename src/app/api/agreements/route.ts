@@ -15,10 +15,11 @@ const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" }
 /** What the signer sees: the step they are on and the document to read. */
 function view(o: Offer, role: "trainee" | "supervisor") {
   const assets = loadAssets();
-  let step: "accept_quote" | "sign" | "waiting" | "done" | "expired" | "cancelled" = "waiting";
+  let step: "accept_quote" | "sign" | "pay" | "waiting" | "done" | "expired" | "cancelled" = "waiting";
   if (o.status === "cancelled") step = "cancelled";
   else if (o.status === "approved") step = "done";
   else if (role === "trainee" && o.status === "quote_sent") step = o.validUntil < today() ? "expired" : "accept_quote";
+  else if (role === "trainee" && o.status === "payment_pending") step = "pay";
   else if ((role === "trainee" && o.status === "trainee_signing") || (role === "supervisor" && o.status === "supervisor_signing")) step = "sign";
   const showQuote = role === "trainee" && step === "accept_quote";
   return {
@@ -27,6 +28,7 @@ function view(o: Offer, role: "trainee" | "supervisor") {
     quoteNo: o.quoteNo, agreementNo: o.agreementNo,
     html: step === "cancelled" || step === "expired" ? "" : showQuote ? quoteHtml(o, assets) : agreementHtml(o, assets, { screen: true }),
     hasQuote: role === "trainee" && !!o.quoteAcceptedAt,
+    paymentLink: step === "pay" ? o.paymentLink || "" : "",
   };
 }
 
