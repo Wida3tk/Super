@@ -12,9 +12,14 @@ export default function AccountantsPanel() {
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  const [open, setOpen] = useState(false);
   const load = useCallback(async () => {
     const res = await fetch("/api/admin/accountants", { cache: "no-store" });
-    if (res.ok) setList((await res.json()).accountants);
+    if (!res.ok) return;
+    const accountants: Accountant[] = (await res.json()).accountants;
+    setList(accountants);
+    // Open while there is no active accountant, so the add form is in plain sight.
+    if (!accountants.some((a) => a.active)) setOpen(true);
   }, []);
   useEffect(() => { void load(); }, [load]);
 
@@ -31,7 +36,7 @@ export default function AccountantsPanel() {
   };
 
   return (
-    <details className="ag-card ag-plan">
+    <details className="ag-card ag-plan" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
       <summary>حسابات المحاسبة ({list.filter((a) => a.active).length})</summary>
       <p style={{ fontSize: 13, color: "#5b6880" }}>المحاسب يرى هذه الصفحة فقط: يصدر العروض، ويرسل روابط السداد، ويؤكد السداد، ويتابع الأقساط. يدخل من {"/ar/login?portal=finance"}.</p>
       {msg && <p className={`ag-note ${msg.ok ? "is-ok" : "is-bad"}`} role="status">{msg.text}</p>}

@@ -24,20 +24,32 @@ export async function POST(req: NextRequest) {
   const [trainees, providers] = await Promise.all([adminDb.collection("trainees").where("email", "==", email).limit(1).get(), adminDb.collection("supervisors").where("email", "==", email).limit(1).get()]);
   if (!trainees.empty || !providers.empty) return NextResponse.json({ error: "EMAIL_EXISTS" }, { status: 409 });
   let uid: string | undefined;
+  let fromClient = false;
   try {
-    const user = await adminAuth.createUser({ email, displayName: name }); uid = user.uid;
-    await adminAuth.setCustomUserClaims(uid, { role: ASSISTANT_ROLE });
+    try {
+      const user = await adminAuth.createUser({ email, displayName: name }); uid = user.uid;
+    } catch (error: any) {
+      if (error.code !== "auth/email-already-exists") throw error;
+      // A sign-up made from «تسجيل جديد» with this email becomes the staff account; any other existing login is refused.
+      const existing = await adminAuth.getUserByEmail(email);
+      if (existing.customClaims?.role || !(await adminDb.collection("clients").doc(existing.uid).get()).exists) throw error;
+      fromClient = true;
+    }
+    if (fromClient) uid = (await adminAuth.getUserByEmail(email)).uid;
+    await adminAuth.setCustomUserClaims(uid!, { role: ASSISTANT_ROLE });
     const now = new Date().toISOString();
     const batch = adminDb.batch();
-    batch.create(adminDb.collection("administrativeAssistants").doc(uid), { name, email, role: ASSISTANT_ROLE, active: true,
+    if (fromClient) batch.delete(adminDb.collection("clients").doc(uid!));
+    batch.create(adminDb.collection("administrativeAssistants").doc(uid!), { name, email, role: ASSISTANT_ROLE, active: true,
       scope: body.scope, supervisorIds: body.supervisorIds, createdAt: now, createdBy: admin.uid });
     batch.create(adminDb.collection("activityLog").doc(), { type: "assistant_created", actorId: admin.uid, message: "إنشاء حساب مساعد إداري", createdAt: now,
-      meta: { assistantId: uid, scope: body.scope, supervisorIds: body.supervisorIds } });
+      meta: { assistantId: uid, scope: body.scope, supervisorIds: body.supervisorIds, fromClientAccount: fromClient } });
     await batch.commit();
     // The assistant sets their own password using Firebase's existing reset flow.
     return NextResponse.json({ success: true, id: uid });
   } catch (error: any) {
-    if (uid) await adminAuth.updateUser(uid, { disabled: true }).catch(() => undefined);
+    // Never disable a converted sign-up's login on failure; only a login created here.
+    if (uid && !fromClient) await adminAuth.updateUser(uid, { disabled: true }).catch(() => undefined);
     return NextResponse.json({ error: error.code === "auth/email-already-exists" ? "EMAIL_EXISTS" : "CREATE_FAILED" }, { status: error.code === "auth/email-already-exists" ? 409 : 500 });
   }
 }
