@@ -38,6 +38,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
       { path: "/competency", label: "تقييم الكفاءة" },
       { path: "/trainee-requests", label: "طلبات المتدربين" },
       { path: "/assignment", label: "الإسناد والتعاقد" },
+      { path: "/agreements", label: "عروض الأسعار والاتفاقيات" },
       { path: "/accounts", label: "حسابات المسجلين" },
     ],
     match: ["/import"],

@@ -18,10 +18,13 @@ const APP_URL =
 const PRIMARY = "#0D40FC";
 const DEEP = "#001442";
 
+type EmailAttachment = { filename: string; content: string /* base64 */ };
+
 async function sendEmail(
-  to: string,
+  to: string | string[],
   subject: string,
   html: string,
+  attachments?: EmailAttachment[],
 ): Promise<void> {
   const apiKey = process.env.EMAIL_SERVICE_API_KEY;
   if (!apiKey) {
@@ -39,6 +42,7 @@ async function sendEmail(
       to,
       subject,
       html,
+      ...(attachments?.length ? { attachments } : {}),
     }),
   });
   if (!res.ok) {
@@ -358,4 +362,22 @@ export function renderCompetencyEmail(data: CompetencyEmail) {
 
 export async function sendCompetencyEmail(data: CompetencyEmail): Promise<void> {
   await sendEmail(data.to, data.subject, renderCompetencyEmail(data));
+}
+
+/** Supervision quotes and agreements: a short message with an optional button and PDF attachments. */
+export async function sendAgreementEmail(data: {
+  to: string | string[];
+  subject: string;
+  title: string;
+  paragraphs: string[];
+  button?: { label: string; url: string };
+  attachments?: EmailAttachment[];
+}): Promise<void> {
+  const esc = (v: string) => v.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+  const html = baseTemplate(`
+    <h2>${esc(data.title)}</h2>
+    ${data.paragraphs.map((p) => `<p>${esc(p)}</p>`).join("")}
+    ${data.button ? `<div style="text-align:center;margin:24px 0"><a href="${esc(data.button.url)}" class="btn">${esc(data.button.label)}</a></div>` : ""}
+  `);
+  await sendEmail(data.to, data.subject, html, data.attachments);
 }
