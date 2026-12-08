@@ -130,7 +130,7 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
     supervisor?.specialization ||
     (supervisor?.accountType === "consultant"
       ? "مستشار مهني في تحليل السلوك وإدارة السلوك التنظيمي"
-      : "مشرف أكاديمي");
+      : "مشرف تحليل سلوك تطبيقي");
 
   return (
     <>
@@ -326,7 +326,8 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
                 </div>
               )}
 
-              {supervisor?.bio && !supervisor?.profileOnly && (
+              {/* The editorial bio has its own «نبذة مهنية» section below; don't repeat it here. */}
+              {supervisor?.bio && !supervisor?.profileOnly && !supervisor?.hasEditorialProfile && (
                 <p className="bio-text">{supervisor.bio}</p>
               )}
 
