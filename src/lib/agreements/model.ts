@@ -173,6 +173,9 @@ export type Offer = {
   log: LogEntry[];
 };
 
+/** Signing-log events shown in the PDF the parties receive; everything else stays internal. */
+export const PUBLIC_LOG_EVENTS = ["created", "quote_accepted", "trainee_signed", "supervisor_signed", "approved"];
+
 export const LOG_LABEL: Record<string, string> = {
   created: "أصدر عرض السعر",
   quote_viewed: "فتح عرض السعر",
@@ -181,7 +184,7 @@ export const LOG_LABEL: Record<string, string> = {
   trainee_signed: "وقّع المتدرب الاتفاقية",
   supervisor_viewed: "فتح المشرف الاتفاقية",
   supervisor_signed: "وقّع المشرف الاتفاقية",
-  approved: "ختم الإدارة واعتمادها، وأُرسلت النسخ وحُفظت في Google Drive",
+  approved: "اعتمدت منصة سلوكيرا الاتفاقية وختمتها",
   resent: "أعاد إرسال الرابط",
   cancelled: "ألغى العرض",
 };

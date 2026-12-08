@@ -1,7 +1,7 @@
 // HTML for the quote and the supervision agreement. Used for the PDF and for the on-screen view.
 // The agreement wording is copied verbatim from the signed SignIt template (Nov 2026); only the
 // per-trainee values are filled in.
-import { LICENSES, LOG_LABEL, TIER_LABEL, totals, type Offer } from "./model";
+import { LICENSES, LOG_LABEL, PUBLIC_LOG_EVENTS, TIER_LABEL, totals, type Offer } from "./model";
 
 export type Assets = { fontCss: string; logo: string; stamp: string };
 
@@ -107,8 +107,12 @@ export function agreementHtml(o: Offer, a: Assets, opts: { screen?: boolean } = 
     ? `<div class="sb st"><h4>اعتماد منصة سلوكيرا</h4><img class="stamp" src="${a.stamp}" alt=""><small>اعتُمدت في ${esc(dateTime(o.approvedAt))}</small></div>`
     : `<div class="sb st"><h4>اعتماد منصة سلوكيرا</h4><div class="wait">بانتظار الاعتماد</div></div>`;
   const log = o.log
-    .filter((l) => !l.e.endsWith("_viewed"))
-    .map((l) => `<tr><td>${esc(dateTime(l.at))}</td><td>${esc(LOG_LABEL[l.e] || l.e)}</td><td>${esc(l.who)}<br>${L(l.by)}</td><td>${L(l.ua || "")}${l.ip ? `<br>${L(l.ip)}` : ""}</td></tr>`)
+    .filter((l) => PUBLIC_LOG_EVENTS.includes(l.e))
+    .map((l) => {
+      // Admin actions carry no internal account, device or network details.
+      const admin = l.e === "created" || l.e === "approved";
+      return `<tr><td>${esc(dateTime(l.at))}</td><td>${esc(LOG_LABEL[l.e] || l.e)}</td><td>${admin ? "منصة سلوكيرا" : `${esc(l.who)}<br>${L(l.by)}`}</td><td>${admin ? "" : `${L(l.ua || "")}${l.ip ? `<br>${L(l.ip)}` : ""}`}</td></tr>`;
+    })
     .join("");
   return `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
 ${a.fontCss}
