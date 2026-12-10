@@ -56,6 +56,15 @@ export async function GET(request: NextRequest) {
       console.error('Logging reminders failed:', e);
     }
 
+    // Quotes and agreements waiting on the trainee or the supervisor.
+    let agreementRemindersSent = 0;
+    try {
+      const { runAgreementReminders } = await import('@/lib/agreements/server');
+      agreementRemindersSent = (await runAgreementReminders()).sent;
+    } catch (e) {
+      console.error('Agreement reminders failed:', e);
+    }
+
     // Competency videos are deleted 90 days after completion.
     let competencyVideosRemoved = 0;
     try {
@@ -65,7 +74,7 @@ export async function GET(request: NextRequest) {
       console.error('Competency cleanup failed:', e);
     }
 
-    return NextResponse.json({ success: true, remindersSent: sent, loggingRemindersSent, competencyVideosRemoved });
+    return NextResponse.json({ success: true, remindersSent: sent, loggingRemindersSent, agreementRemindersSent, competencyVideosRemoved });
   } catch (error) {
     console.error('Reminder cron failed:', error);
     return NextResponse.json({ error: 'REMINDER_JOB_FAILED' }, { status: 500 });
