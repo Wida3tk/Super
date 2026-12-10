@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import { adminDb } from "@/lib/firebase/admin";
 import { sendAgreementEmail } from "@/lib/email/emailService";
 import { saveAgreementPdf } from "@/lib/drive/supervisionDrive";
-import { ADMIN_EMAIL, documentNumber, installmentSchedule, LICENSES, paidTotal, totals, type Installment, type LogEntry, type Offer } from "./model";
+import { ADMIN_EMAIL, documentNumber, reminderDue, REMINDER_MAX, installmentSchedule, LICENSES, paidTotal, totals, type Installment, type LogEntry, type Offer } from "./model";
 import { ACCOUNTANTS } from "@/lib/auth/accountantPolicy";
 import { inviteTrainee } from "@/lib/auth/supervisorInvite";
 import { credentialRules } from "@/lib/qaba/compliance";
@@ -338,3 +338,72 @@ export const addDays = (days: number) => {
   const d = new Date(Date.now() + days * 86400000);
   return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" }).format(d);
 };
+
+/**
+ * Daily: reminds whoever is holding up a quote or agreement (2 days of waiting, then every 2 days,
+ * at most 3 per step). Each reminder carries a fresh link, as a manual resend does; with the last
+ * one the admin is told so they can follow up personally.
+ */
+export async function runAgreementReminders(now = new Date()) {
+  const snap = await offersCol().where("status", "in", ["quote_sent", "trainee_signing", "supervisor_signing"]).get();
+  let sent = 0;
+  for (const doc of snap.docs) {
+    const offer = { id: doc.id, ...doc.data() } as Offer;
+    const due = reminderDue(offer, now);
+    if (!due) continue;
+    const { token, hash } = newToken();
+    const at = now.toISOString();
+    const entry = { ...logEntry("auto_reminder", "system", due.who === "trainee" ? offer.trainee.name : offer.supervisor.name), at };
+    // Claim the reminder first, so a second run cannot send it twice or overwrite a newer step.
+    const claimed = await adminDb.runTransaction(async (tx) => {
+      const current = (await tx.get(doc.ref)).data() as Offer | undefined;
+      if (!current || current.status !== offer.status || reminderDue({ ...current, id: offer.id } as Offer, now)?.count !== due.count) return false;
+      tx.update(doc.ref, { [due.who === "trainee" ? "traineeTokenHash" : "supervisorTokenHash"]: hash, log: [...(current.log || []), entry], updatedAt: at });
+      return true;
+    });
+    if (!claimed) continue;
+    const fresh = { ...offer, log: [...offer.log, entry] };
+    await safeMail(`reminder ${offer.id}`, () => sendSigningReminder(fresh, token, due.who));
+    if (due.last) await safeMail(`reminder admin ${offer.id}`, () => sendAgreementEmail({
+      to: ADMIN_EMAIL,
+      subject: `تأخر ${due.who === "trainee" ? "المتدرب" : "المشرف"} في التوقيع | ${offer.trainee.name}`,
+      title: "تذكيرات بدون استجابة",
+      paragraphs: [
+        `أرسلنا ${REMINDER_MAX} تذكيرات ${due.who === "trainee" ? `للمتدرب ${offer.trainee.name}` : `للمشرف ${offer.supervisor.name}`} بخصوص ${offer.status === "quote_sent" ? `عرض السعر ${offer.quoteNo}` : `الاتفاقية ${offer.agreementNo}`}، ولم تكتمل الخطوة بعد.`,
+        "لن تُرسل تذكيرات تلقائية أخرى لهذه الخطوة؛ يُفضّل التواصل معه مباشرة.",
+      ],
+      button: { label: "فتح الاتفاقيات", url: adminLink() },
+    }));
+    sent += 1;
+  }
+  return { sent };
+}
+
+async function sendSigningReminder(o: Offer, token: string, who: "trainee" | "supervisor") {
+  const note = "هذا الرابط يحل محل الروابط السابقة.";
+  if (who === "supervisor") {
+    return sendAgreementEmail({
+      to: o.supervisor.email,
+      subject: `تذكير: اتفاقية إشراف بانتظار توقيعك | ${o.trainee.name}`,
+      title: `أهلًا ${o.supervisor.name}`,
+      paragraphs: [`وقّع ${o.trainee.name} اتفاقية خدمة الإشراف ${o.agreementNo}، وما زالت بانتظار توقيعك ليبدأ الإشراف.`, note],
+      button: { label: "راجع الاتفاقية ووقّعها", url: signLink(token) },
+    });
+  }
+  if (o.status === "quote_sent") {
+    return sendAgreementEmail({
+      to: o.trainee.email,
+      subject: `تذكير: عرض سعر خدمة الإشراف | ${o.quoteNo}`,
+      title: `أهلًا ${o.trainee.name}`,
+      paragraphs: [`عرض سعر خدمة الإشراف مع ${o.supervisor.name} ما زال بانتظار موافقتك، وهو صالح حتى ${o.validUntil}.`, note],
+      button: { label: "اطّلع على العرض", url: signLink(token) },
+    });
+  }
+  return sendAgreementEmail({
+    to: o.trainee.email,
+    subject: `تذكير: اتفاقية الإشراف بانتظار توقيعك | ${o.agreementNo}`,
+    title: `أهلًا ${o.trainee.name}`,
+    paragraphs: ["وافقت على عرض السعر، واتفاقية خدمة الإشراف ما زالت بانتظار توقيعك.", note],
+    button: { label: "وقّع الاتفاقية", url: signLink(token) },
+  });
+}
