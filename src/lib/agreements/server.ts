@@ -395,7 +395,7 @@ async function sendSigningReminder(o: Offer, token: string, who: "trainee" | "su
       to: o.trainee.email,
       subject: `تذكير: عرض سعر خدمة الإشراف | ${o.quoteNo}`,
       title: `أهلًا ${o.trainee.name}`,
-      paragraphs: [`عرض سعر خدمة الإشراف مع ${o.supervisor.name} ما زال بانتظار موافقتك، وهو صالح حتى ${o.validUntil}.`, note],
+      paragraphs: [`عرض سعر خدمة الإشراف ما زال بانتظار موافقتك، وهو صالح حتى ${o.validUntil}.`, note],
       button: { label: "اطّلع على العرض", url: signLink(token) },
     });
   }
