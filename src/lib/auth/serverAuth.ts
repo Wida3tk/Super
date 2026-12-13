@@ -4,6 +4,7 @@ import { cookies } from 'next/headers';
 import { cache } from 'react';
 import type { DecodedIdToken } from 'firebase-admin/auth';
 import { adminAuth, adminDb } from '@/lib/firebase/admin';
+import { ACCOUNTANT_ROLE, ACCOUNTANTS } from './accountantPolicy';
 
 export interface AuthenticatedSupervisor {
   id: string;
@@ -48,6 +49,19 @@ export async function requireAdmin(): Promise<DecodedIdToken | null> {
   }
 
   return user;
+}
+
+/** The admin, or an active accountant: who may issue quotes, follow payments and approve agreements. */
+export async function requireFinance(): Promise<{ user: DecodedIdToken; isAdmin: boolean; name: string } | null> {
+  const user = await getSessionUser();
+  const email = user?.email?.trim().toLowerCase() || "";
+  if (!user || !email) return null;
+  const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  if (adminEmail && email === adminEmail) return { user, isAdmin: true, name: "الإدارة" };
+  if (user.role !== ACCOUNTANT_ROLE) return null;
+  const data = (await adminDb.collection(ACCOUNTANTS).doc(user.uid).get()).data();
+  if (!data || data.active !== true || String(data.email || "").trim().toLowerCase() !== email) return null;
+  return { user, isAdmin: false, name: String(data.name || "المحاسبة") };
 }
 
 export async function getAuthenticatedSupervisor(): Promise<AuthenticatedSupervisor | null> {

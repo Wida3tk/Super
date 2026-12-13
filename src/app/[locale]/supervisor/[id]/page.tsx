@@ -53,7 +53,6 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
           hasEditorialProfile: true,
         }
       : operational;
-    if (!supervisor.isActive) notFound();
     if (supervisor.photoPath) {
       try {
         const [signedPhoto] = await adminStorage
@@ -108,6 +107,8 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
       };
     }
   }
+  // Checked outside the try above: notFound() throws, and the catch would swallow it.
+  if (!supervisor.isActive) notFound();
   // Competency-only evaluators have no public page.
   if (isEvaluatorOnly(supervisor)) notFound();
   if (canonicalProfileId && id !== canonicalProfileId) {
@@ -130,7 +131,7 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
     supervisor?.specialization ||
     (supervisor?.accountType === "consultant"
       ? "مستشار مهني في تحليل السلوك وإدارة السلوك التنظيمي"
-      : "مشرف أكاديمي");
+      : "مشرف تحليل سلوك تطبيقي");
 
   return (
     <>
@@ -326,7 +327,8 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
                 </div>
               )}
 
-              {supervisor?.bio && !supervisor?.profileOnly && (
+              {/* The editorial bio has its own «نبذة مهنية» section below; don't repeat it here. */}
+              {supervisor?.bio && !supervisor?.profileOnly && !supervisor?.hasEditorialProfile && (
                 <p className="bio-text">{supervisor.bio}</p>
               )}
 

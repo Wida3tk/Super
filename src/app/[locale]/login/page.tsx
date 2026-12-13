@@ -11,7 +11,7 @@ import UiIcon from "@/components/ui/UiIcon";
 import { withDeadline } from "@/lib/asyncDeadline";
 
 export default function LoginPage() {
-  const [portal, setPortal] = useState<"trainee" | "provider" | "admin" | "assistant">(
+  const [portal, setPortal] = useState<"trainee" | "provider" | "admin" | "assistant" | "finance">(
     "trainee",
   );
   const [email, setEmail] = useState("");
@@ -27,6 +27,7 @@ export default function LoginPage() {
       setPortal("admin");
     }
     if (new URLSearchParams(window.location.search).get("portal") === "assistant") setPortal("assistant");
+    if (new URLSearchParams(window.location.search).get("portal") === "finance") setPortal("finance");
     if (new URLSearchParams(window.location.search).get("invite") === "expired")
       setError("انتهت صلاحية رابط التفعيل. اكتب بريدك واضغط «نسيت كلمة المرور؟» لتصلك رسالة جديدة لإنشاء كلمة المرور.");
   }, []);
@@ -127,7 +128,7 @@ export default function LoginPage() {
           setError("خدمة الجلسات أو قاعدة البيانات غير متاحة مؤقتًا. انتظري قليلًا ثم حاولي مجددًا؛ لا تحتاجين لتغيير كلمة المرور.");
           setLoading(false); setStep(""); return;
         }
-        if (["ADMIN_ONLY", "ASSISTANT_ONLY", "ACCOUNT_DISABLED"].includes(sessionData.error)) {
+        if (["ADMIN_ONLY", "ASSISTANT_ONLY", "FINANCE_ONLY", "ACCOUNT_DISABLED"].includes(sessionData.error)) {
           await signOut(auth);
           setError("هذا الحساب لا يملك صلاحية الدخول إلى هذه البوابة، أو أن وصوله معطّل.");
           setLoading(false);
@@ -156,6 +157,7 @@ export default function LoginPage() {
         (role === "admin"
           ? "/ar/admin"
           : role === "administrative_assistant" ? "/ar/assistant"
+          : role === "accountant" ? "/ar/finance"
           : role === "trainee"
             ? "/ar/trainee-dashboard"
             : role === "candidate"
@@ -238,16 +240,17 @@ export default function LoginPage() {
           <div className="login-box">
             <img className="mobile-logo" src="/logo.svg" alt="سلوكيرا" />
             <div className="login-welcome">
-              <h1>{portal === "admin" ? "دخول الإدارة" : portal === "assistant" ? "دخول المساعد الإداري" : "تسجيل الدخول"}</h1>
+              <h1>{portal === "admin" ? "دخول الإدارة" : portal === "assistant" ? "دخول المساعد الإداري" : portal === "finance" ? "دخول المحاسبة" : "تسجيل الدخول"}</h1>
               <p>
                 {portal === "admin"
                   ? "أدخل بيانات حساب الإدارة للوصول إلى لوحة التحكم"
                   : portal === "assistant" ? "أدخل بيانات حساب المساعد للوصول إلى المتابعة الإدارية"
+                  : portal === "finance" ? "أدخل بيانات حساب المحاسبة للوصول إلى العروض والاتفاقيات والسداد"
                   : "اختر نوع حسابك ثم أدخل بيانات الدخول"}
               </p>
             </div>
 
-            {portal !== "admin" && portal !== "assistant" && (
+            {portal !== "admin" && portal !== "assistant" && portal !== "finance" && (
               <div className="portal-picker" aria-label="نوع الحساب">
                 <button
                   type="button"
@@ -269,6 +272,7 @@ export default function LoginPage() {
               {portal === "admin"
                 ? "هذه الصفحة مخصصة لإدارة واجهة الإشراف الموحدة | سلوكيرا."
                 : portal === "assistant" ? "متابعة الملفات ضمن النطاق المحدد، دون صلاحية اعتماد الساعات أو تعديلها."
+                : portal === "finance" ? "عروض الأسعار والاتفاقيات والسداد والأقساط فقط."
                 : portal === "trainee"
                   ? "لمتابعة الساعات والخطة الإشرافية والمواعيد."
                   : "لإدارة المتدربين والجلسات والمواعيد المتاحة."}

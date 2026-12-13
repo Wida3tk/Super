@@ -27,7 +27,6 @@ export async function POST(request: NextRequest) {
     const updateData: any = { updatedAt: new Date().toISOString() };
     if (name !== undefined) updateData.name = name;
     if (bio !== undefined) updateData.bio = String(bio).trim();
-    updateData.publicProfileId = id;
     if (specialization !== undefined)
       updateData.specialization = specialization;
     if (photo !== undefined) updateData.photo = photo;
@@ -46,7 +45,10 @@ export async function POST(request: NextRequest) {
       updateData.accountType =
         accountType === "consultant" ? "consultant" : accountType === "evaluator" ? "evaluator" : "supervisor";
 
-    await adminDb.collection("supervisors").doc(id).update(updateData);
+    const ref = adminDb.collection("supervisors").doc(id);
+    // Keep an existing public link (e.g. "dr-nouf-alzarir"); only accounts without one get their id.
+    if (!(await ref.get()).data()?.publicProfileId) updateData.publicProfileId = id;
+    await ref.update(updateData);
 
     return NextResponse.json({ success: true });
   } catch {

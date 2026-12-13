@@ -245,3 +245,25 @@ export async function grantDriveFileReaders(
     }),
   );
 }
+
+const AGREEMENTS_FOLDER = "اتفاقيات الإشراف";
+
+/** Saves a signed quote or agreement PDF in «اتفاقيات الإشراف» under the supervision Drive root. */
+export async function saveAgreementPdf(params: { fileName: string; pdf: Uint8Array; offerId: string; kind: "quote" | "agreement" }) {
+  const { Readable } = await import("node:stream");
+  const drive = getDriveClient();
+  const folder = await findOrCreateFolder(drive, SUPERVISION_DRIVE_ROOT_FOLDER_ID, AGREEMENTS_FOLDER, { sulukeraType: "agreements" });
+  const created = await drive.files.create({
+    supportsAllDrives: true,
+    fields: "id,webViewLink",
+    requestBody: {
+      name: params.fileName.replace(/[\\/:*?"<>|]/g, "-"),
+      parents: [folder],
+      mimeType: "application/pdf",
+      appProperties: { sulukeraType: params.kind, offerId: params.offerId },
+    },
+    media: { mimeType: "application/pdf", body: Readable.from(Buffer.from(params.pdf)) },
+  });
+  if (!created.data.id) throw new Error("DRIVE_UPLOAD_FAILED");
+  return { id: created.data.id, link: created.data.webViewLink || "" };
+}

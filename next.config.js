@@ -11,6 +11,13 @@ const nextConfig = {
       { protocol: 'https', hostname: 'lh3.googleusercontent.com' },
     ],
   },
+  // PDF rendering for quotes/agreements: the serverless Chromium build and the fonts, logo and stamp.
+  outputFileTracingIncludes: {
+    '/api/admin/agreements': ['./node_modules/@sparticuz/chromium/bin/**', './src/lib/agreements/assets/**'],
+    '/api/admin/agreements/**': ['./node_modules/@sparticuz/chromium/bin/**', './src/lib/agreements/assets/**'],
+    '/api/agreements': ['./node_modules/@sparticuz/chromium/bin/**', './src/lib/agreements/assets/**'],
+    '/api/agreements/**': ['./node_modules/@sparticuz/chromium/bin/**', './src/lib/agreements/assets/**'],
+  },
   poweredByHeader: false,
   compress: true,
   async headers() {

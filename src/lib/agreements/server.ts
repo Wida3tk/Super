@@ -1,0 +1,409 @@
+import "server-only";
+
+import crypto from "node:crypto";
+import { adminDb } from "@/lib/firebase/admin";
+import { sendAgreementEmail } from "@/lib/email/emailService";
+import { saveAgreementPdf } from "@/lib/drive/supervisionDrive";
+import { ADMIN_EMAIL, documentNumber, reminderDue, REMINDER_MAX, installmentSchedule, LICENSES, paidTotal, totals, type Installment, type LogEntry, type Offer } from "./model";
+import { ACCOUNTANTS } from "@/lib/auth/accountantPolicy";
+import { inviteTrainee } from "@/lib/auth/supervisorInvite";
+import { credentialRules } from "@/lib/qaba/compliance";
+import { agreementHeaderFooter, agreementHtml, quoteHtml } from "./templates";
+import { htmlToPdf, loadAssets } from "./pdf";
+
+export const offersCol = () => adminDb.collection("supervisionOffers");
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://spv.sulukera.com";
+
+export const hashToken = (token: string) => crypto.createHash("sha256").update(token).digest("hex");
+export function newToken() {
+  const token = crypto.randomBytes(24).toString("base64url");
+  return { token, hash: hashToken(token) };
+}
+export const signLink = (token: string) => `${APP_URL}/ar/agreement?t=${encodeURIComponent(token)}`;
+export const adminLink = () => `${APP_URL}/ar/admin/agreements`;
+export const financeLink = () => `${APP_URL}/ar/finance`;
+export const plansCol = () => adminDb.collection("financialPlans");
+export const riyadhDay = (iso?: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" }).format(iso ? new Date(iso) : new Date());
+
+/** Whoever follows payments: the admin inbox and every active accountant. */
+async function financeEmails() {
+  try {
+    const snap = await adminDb.collection(ACCOUNTANTS).where("active", "==", true).get();
+    const emails = snap.docs.map((d) => String(d.data().email || "").trim().toLowerCase()).filter(Boolean);
+    return [...new Set([ADMIN_EMAIL, ...emails])];
+  } catch {
+    return [ADMIN_EMAIL];
+  }
+}
+
+/** Next quote/agreement sequence for the year, shared by both numbers. */
+export async function nextSequence(year: number) {
+  const ref = adminDb.collection("supervisionOfferCounters").doc(String(year));
+  return adminDb.runTransaction(async (tx) => {
+    const seq = Number((await tx.get(ref)).data()?.seq || 0) + 1;
+    tx.set(ref, { seq, updatedAt: new Date().toISOString() });
+    return seq;
+  });
+}
+export const numbersFor = (year: number, seq: number) => ({ quoteNo: documentNumber("Q", year, seq), agreementNo: documentNumber("A", year, seq) });
+
+/** Finds an offer by a trainee or supervisor link. */
+export async function offerByToken(token: string): Promise<{ offer: Offer; role: "trainee" | "supervisor" } | null> {
+  if (!token || token.length < 20 || token.length > 100) return null;
+  const hash = hashToken(token);
+  for (const role of ["trainee", "supervisor"] as const) {
+    const snap = await offersCol().where(`${role}TokenHash`, "==", hash).limit(1).get();
+    const doc = snap.docs[0];
+    if (doc) return { offer: { id: doc.id, ...doc.data() } as Offer, role };
+  }
+  return null;
+}
+
+/** A short, readable device description and the caller's IP for the signing log. */
+export function clientMeta(headers: Headers) {
+  const ua = headers.get("user-agent") || "";
+  const os = /iPhone/.test(ua) ? "iPhone" : /iPad/.test(ua) ? "iPad" : /Android/.test(ua) ? "Android" : /Mac OS X/.test(ua) ? "Mac" : /Windows/.test(ua) ? "Windows" : "جهاز آخر";
+  const browser = /Edg\//.test(ua) ? "Edge" : /CriOS|Chrome\//.test(ua) ? "Chrome" : /Firefox|FxiOS/.test(ua) ? "Firefox" : /Safari\//.test(ua) ? "Safari" : "متصفح";
+  const ip = (headers.get("x-forwarded-for") || "").split(",")[0].trim().slice(0, 45);
+  return { ua: `${os} · ${browser}`, ip };
+}
+
+export const logEntry = (e: string, by: string, who: string, meta?: { ua?: string; ip?: string }): LogEntry => ({
+  e,
+  at: new Date().toISOString(),
+  by,
+  who,
+  ...(meta?.ua ? { ua: meta.ua } : {}),
+  ...(meta?.ip ? { ip: meta.ip } : {}),
+});
+
+/** A stable fingerprint of what was agreed and signed. */
+export function fingerprint(o: Offer) {
+  const core = {
+    agreementNo: o.agreementNo, quoteNo: o.quoteNo, trainee: o.trainee, supervisor: o.supervisor, pricing: o.pricing,
+    traineeSignature: o.traineeSignature, traineeSignedAt: o.traineeSignedAt,
+    supervisorSignature: o.supervisorSignature, supervisorSignedAt: o.supervisorSignedAt, approvedAt: o.approvedAt,
+  };
+  return crypto.createHash("sha256").update(JSON.stringify(core)).digest("hex");
+}
+
+export const renderQuotePdf = (o: Offer) => htmlToPdf(quoteHtml(o, loadAssets()));
+export const renderAgreementPdf = (o: Offer) => htmlToPdf(agreementHtml(o, loadAssets()), agreementHeaderFooter(loadAssets()));
+export const quoteFileName = (o: Offer) => `عرض سعر خدمة الإشراف - ${o.trainee.name} - ${o.quoteNo}.pdf`;
+export const agreementFileName = (o: Offer) => `اتفاقية خدمة الإشراف - ${o.trainee.name} & ${o.supervisor.name} - ${o.agreementNo}.pdf`;
+const attach = (name: string, pdf: Uint8Array) => ({ filename: name, content: Buffer.from(pdf).toString("base64") });
+
+/** Saves a PDF to Drive without blocking the flow: a failure is recorded for the admin to retry. */
+async function toDrive(o: Offer, kind: "quote" | "agreement", pdf: Uint8Array) {
+  try {
+    const file = await saveAgreementPdf({ fileName: kind === "quote" ? quoteFileName(o) : agreementFileName(o), pdf, offerId: o.id, kind });
+    await offersCol().doc(o.id).update(kind === "quote" ? { driveQuoteFileId: file.id, driveError: null } : { driveAgreementFileId: file.id, driveError: null });
+    return file.id;
+  } catch (e) {
+    console.error(`[agreements] drive ${kind} ${o.id}:`, e);
+    await offersCol().doc(o.id).update({ driveError: `${kind}: ${String((e as Error)?.message || e).slice(0, 300)}` });
+    return null;
+  }
+}
+
+const safeMail = async (label: string, send: () => Promise<void>) => {
+  try {
+    await send();
+  } catch (e) {
+    console.error(`[agreements] email ${label}:`, e);
+  }
+};
+
+// ---- Notifications for each step ----------------------------------------------------------
+
+export async function notifyQuoteSent(o: Offer, token: string) {
+  const t = totals(o.pricing);
+  await sendAgreementEmail({
+    to: o.trainee.email,
+    subject: `عرض سعر خدمة الإشراف | ${o.quoteNo}`,
+    title: `أهلًا ${o.trainee.name}`,
+    paragraphs: [
+      `جهّزنا لك عرض سعر خدمة الإشراف لرخصة ${LICENSES[o.pricing.license].label}.`,
+      `القسط الشهري ${t.monthly.toLocaleString("en-US")} ر.س على ${o.pricing.months} شهرًا، شاملًا الضريبة.`,
+      "اطّلع على العرض ووقّع موافقتك عليه، وبعدها تظهر لك اتفاقية الإشراف للتوقيع في نفس الصفحة.",
+    ],
+    button: { label: "اطّلع على العرض", url: signLink(token) },
+  });
+}
+
+export async function afterQuoteAccepted(o: Offer, token: string) {
+  const pdf = await renderQuotePdf(o);
+  await toDrive(o, "quote", pdf);
+  await safeMail("quote accepted", () =>
+    sendAgreementEmail({
+      to: o.trainee.email,
+      subject: `نسخة من عرض السعر الموقّع | ${o.quoteNo}`,
+      title: "شكرًا لموافقتك على العرض",
+      paragraphs: ["نرفق لك نسخة من عرض السعر الموقّع.", "الخطوة التالية: توقيع اتفاقية الإشراف من نفس الرابط."],
+      button: { label: "وقّع الاتفاقية", url: signLink(token) },
+      attachments: [attach(quoteFileName(o), pdf)],
+    }),
+  );
+  await safeMail("quote accepted admin", () =>
+    sendAgreementEmail({
+      to: ADMIN_EMAIL,
+      subject: `وافق ${o.trainee.name} على عرض السعر | ${o.quoteNo}`,
+      title: "موافقة على عرض سعر",
+      paragraphs: [`${o.trainee.name} (${o.trainee.email}) وافق على عرض السعر ${o.quoteNo} مع ${o.supervisor.name}.`, "الاتفاقية الآن بانتظار توقيعه."],
+      button: { label: "فتح الاتفاقيات", url: adminLink() },
+      attachments: [attach(quoteFileName(o), pdf)],
+    }),
+  );
+}
+
+export async function afterTraineeSigned(o: Offer, supervisorToken: string) {
+  await safeMail("to supervisor", () =>
+    sendAgreementEmail({
+      to: o.supervisor.email,
+      subject: `اتفاقية إشراف بانتظار توقيعك | ${o.trainee.name}`,
+      title: `أهلًا ${o.supervisor.name}`,
+      paragraphs: [`وقّع ${o.trainee.name} اتفاقية خدمة الإشراف ${o.agreementNo}، وهي الآن بانتظار توقيعك.`],
+      button: { label: "راجع الاتفاقية ووقّعها", url: signLink(supervisorToken) },
+    }),
+  );
+  await safeMail("trainee signed", () =>
+    sendAgreementEmail({
+      to: o.trainee.email,
+      subject: `وصلنا توقيعك | ${o.agreementNo}`,
+      title: "شكرًا، وصلنا توقيعك",
+      paragraphs: ["أرسلنا الاتفاقية لمشرفك للتوقيع، وبعدها يصلك رابط السداد. بعد تأكيد السداد تصلك نسختك المعتمدة ورابط تفعيل حسابك."],
+    }),
+  );
+}
+
+export async function afterSupervisorSigned(o: Offer) {
+  const to = await financeEmails();
+  await safeMail("to finance", () =>
+    sendAgreementEmail({
+      to,
+      subject: `اتفاقية بانتظار رابط السداد | ${o.trainee.name} & ${o.supervisor.name}`,
+      title: "اكتملت التواقيع: أرسل رابط السداد",
+      paragraphs: [
+        `وقّع المتدرب والمشرف الاتفاقية ${o.agreementNo}.`,
+        `أرسل للمتدرب رابط سداد القسط الأول (${totals(o.pricing).monthly.toLocaleString("en-US")} ر.س)، وبعد التأكد من السداد اضغط «تأكيد السداد» لتُعتمد الاتفاقية ويُفتح حساب المتدرب.`,
+      ],
+      button: { label: "فتح الاتفاقيات", url: financeLink() },
+    }),
+  );
+  await safeMail("signed, payment next", () =>
+    sendAgreementEmail({
+      to: o.trainee.email,
+      subject: `اكتملت التواقيع | ${o.agreementNo}`,
+      title: `أهلًا ${o.trainee.name}`,
+      paragraphs: ["وقّع مشرفك الاتفاقية. الخطوة الأخيرة هي السداد: سيصلك رابط السداد على بريدك، وبعد تأكيده تصلك الاتفاقية المعتمدة ورابط تفعيل حسابك."],
+    }),
+  );
+}
+
+export async function notifyPaymentLink(o: Offer, url: string) {
+  const t = totals(o.pricing);
+  await sendAgreementEmail({
+    to: o.trainee.email,
+    subject: `رابط السداد | ${o.agreementNo}`,
+    title: `أهلًا ${o.trainee.name}`,
+    paragraphs: [
+      `هذا رابط سداد القسط الأول لخدمة الإشراف (${t.monthly.toLocaleString("en-US")} ر.س شاملًا الضريبة).`,
+      "بعد تأكيد السداد تصلك الاتفاقية المعتمدة ورابط تفعيل حسابك في منصة الإشراف.",
+    ],
+    button: { label: "ادفع الآن", url },
+  });
+}
+
+export async function notifyInstallmentLink(o: Offer, item: Installment, url: string) {
+  await sendAgreementEmail({
+    to: o.trainee.email,
+    subject: `رابط سداد ${item.title} | ${o.agreementNo}`,
+    title: `أهلًا ${o.trainee.name}`,
+    paragraphs: [`هذا رابط سداد ${item.title} لخدمة الإشراف: ${item.amount.toLocaleString("en-US")} ر.س، تاريخ الاستحقاق ${item.dueDate}.`],
+    button: { label: "ادفع الآن", url },
+  });
+}
+
+/**
+ * Opens the new trainee's account once the first payment is confirmed: the trainee record with the
+ * licence's hour targets, the supervisor assignment, the instalment plan and the activation email.
+ * Never touches an existing trainee: those are linked, not changed, and get no email.
+ */
+export async function provisionTrainee(o: Offer, opts: { paidDay: string; paidCount: number; reference: string }) {
+  const now = new Date().toISOString();
+  const email = o.trainee.email.trim().toLowerCase();
+  const schedule = installmentSchedule(o.pricing, opts.paidDay, opts.paidCount, opts.reference);
+  const plan = (traineeId: string | null) => ({
+    traineeId, offerId: o.id, agreementNo: o.agreementNo, currency: "ر.س",
+    totalAmount: totals(o.pricing).total, paidAmount: paidTotal(schedule), installments: schedule,
+    createdAt: now, syncedAt: now,
+  });
+  const result = { traineeId: "", planId: `offer_${o.id}`, invited: false, note: "" };
+
+  if (o.pricing.license === "ABAT") {
+    await plansCol().doc(result.planId).set(plan(null));
+    result.note = "رخصة ABAT لا تُتابع ساعاتها في المنصة، فلم يُفتح حساب متدرب. خطة الأقساط محفوظة.";
+    return result;
+  }
+
+  const existing = await adminDb.collection("trainees").where("email", "==", email).limit(1).get();
+  if (!existing.empty) {
+    result.traineeId = existing.docs[0].id;
+    const ownPlan = await plansCol().doc(result.traineeId).get();
+    if (!ownPlan.exists) result.planId = result.traineeId;
+    await plansCol().doc(result.planId).set(plan(result.traineeId));
+    result.note = "المتدرب مسجّل مسبقًا في المنصة: رُبطت به الاتفاقية والأقساط دون تعديل ملفه أو إرسال دعوة.";
+    return result;
+  }
+
+  const contractDay = riyadhDay(o.traineeSignedAt || now);
+  const rules = credentialRules(o.pricing.license, contractDay);
+  const ref = adminDb.collection("trainees").doc();
+  const batch = adminDb.batch();
+  batch.set(ref, {
+    name: o.trainee.name, email, phone: o.trainee.phone, license: rules.credential,
+    requiredHours: rules.total, fieldworkTargetHours: rules.total, supervisionTargetHours: rules.supervisionTarget,
+    status: "active", lifecycleStage: "active_service", lifecycleStageChangedAt: now, onboardingStage: null,
+    serviceAccessEnabled: true, assignmentStatus: "active", currentSupervisorId: o.supervisor.id,
+    contractSignedAt: contractDay, fieldworkStartDate: opts.paidDay, courseworkStartDate: opts.paidDay,
+    totalHours: 0, totalIndividualHours: 0, totalGroupHours: 0,
+    approvedFieldworkHours: 0, approvedDirectHours: 0, approvedIndirectHours: 0, approvedSupervisionHours: 0,
+    approvedIndividualSupervisionHours: 0, approvedGroupSupervisionHours: 0, fieldworkTotalsUpdatedAt: now,
+    accountStatus: "prepared",
+    contractTerms: { source: `اتفاقية ${o.agreementNo} الموقّعة عبر المنصة`, offerId: o.id },
+    createdAt: now, updatedAt: now, createdBy: "agreement",
+  });
+  batch.set(adminDb.collection("assignments").doc(), {
+    traineeId: ref.id, supervisorId: o.supervisor.id, startDate: opts.paidDay, notes: `اتفاقية ${o.agreementNo}`,
+    createdAt: now, createdBy: "agreement", status: "active",
+  });
+  batch.set(adminDb.collection("traineeLifecycleTransitions").doc(), {
+    traineeId: ref.id, fromStage: null, toStage: "active_service", reason: `سداد واعتماد الاتفاقية ${o.agreementNo}`,
+    changedAt: now, changedMonth: now.slice(0, 7), changedBy: "agreement",
+  });
+  batch.set(adminDb.collection("identityKeys").doc(`email_${crypto.createHash("sha256").update(email).digest("hex")}`), {
+    kind: "email", value: email, createdAt: now, traineeId: ref.id,
+  });
+  batch.set(plansCol().doc(ref.id), plan(ref.id));
+  batch.set(adminDb.collection("activityLog").doc(), {
+    type: "trainee_added", traineeId: ref.id, message: `أُضيف متدرب جديد بعد سداد الاتفاقية: ${o.trainee.name}`, createdAt: now,
+  });
+  await batch.commit();
+  result.traineeId = ref.id;
+  result.planId = ref.id;
+  try {
+    await inviteTrainee({ id: ref.id, name: o.trainee.name, email, currentSupervisorId: o.supervisor.id });
+    result.invited = true;
+  } catch (e) {
+    console.error("[agreements] trainee invite:", e);
+    result.note = "فُتح الحساب لكن تعذّر إرسال دعوة التفعيل؛ أرسلها من صفحة المتدرب.";
+  }
+  return result;
+}
+
+export async function afterApproved(o: Offer) {
+  const pdf = await renderAgreementPdf(o);
+  await toDrive(o, "agreement", pdf);
+  const file = attach(agreementFileName(o), pdf);
+  const message = (name: string) => ({
+    subject: `اتفاقية خدمة الإشراف المعتمدة | ${o.agreementNo}`,
+    title: `أهلًا ${name}`,
+    paragraphs: [`اعتمدت منصة سلوكيرا اتفاقية خدمة الإشراف بين ${o.trainee.name} و${o.supervisor.name}، ونرفق لك النسخة النهائية الموقّعة.`],
+    attachments: [file],
+  });
+  await safeMail("final trainee", () => sendAgreementEmail({ to: o.trainee.email, ...message(o.trainee.name) }));
+  await safeMail("final supervisor", () => sendAgreementEmail({ to: o.supervisor.email, ...message(o.supervisor.name) }));
+  await safeMail("final admin", () => sendAgreementEmail({ to: ADMIN_EMAIL, ...message("فريق سلوكيرا") }));
+}
+
+/** Re-sends the trainee's link when the quote is accepted but the agreement is not signed yet. */
+export async function remindTraineeToSign(o: Offer, token: string) {
+  await sendAgreementEmail({
+    to: o.trainee.email,
+    subject: `اتفاقية الإشراف بانتظار توقيعك | ${o.agreementNo}`,
+    title: `أهلًا ${o.trainee.name}`,
+    paragraphs: ["اتفاقية خدمة الإشراف جاهزة وبانتظار توقيعك."],
+    button: { label: "وقّع الاتفاقية", url: signLink(token) },
+  });
+}
+
+/** Retries a failed Drive save for whatever stage the offer has reached. */
+export async function retryDrive(o: Offer) {
+  if (o.quoteAcceptedAt && !o.driveQuoteFileId) await toDrive(o, "quote", await renderQuotePdf(o));
+  if (o.status === "approved" && !o.driveAgreementFileId) await toDrive(o, "agreement", await renderAgreementPdf(o));
+}
+
+export const yearInRiyadh = () => Number(new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh", year: "numeric" }).format(new Date()));
+export const addDays = (days: number) => {
+  const d = new Date(Date.now() + days * 86400000);
+  return new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" }).format(d);
+};
+
+/**
+ * Daily: reminds whoever is holding up a quote or agreement (2 days of waiting, then every 2 days,
+ * at most 3 per step). Each reminder carries a fresh link, as a manual resend does; with the last
+ * one the admin is told so they can follow up personally.
+ */
+export async function runAgreementReminders(now = new Date()) {
+  const snap = await offersCol().where("status", "in", ["quote_sent", "trainee_signing", "supervisor_signing"]).get();
+  let sent = 0;
+  for (const doc of snap.docs) {
+    const offer = { id: doc.id, ...doc.data() } as Offer;
+    const due = reminderDue(offer, now);
+    if (!due) continue;
+    const { token, hash } = newToken();
+    const at = now.toISOString();
+    const entry = { ...logEntry("auto_reminder", "system", due.who === "trainee" ? offer.trainee.name : offer.supervisor.name), at };
+    // Claim the reminder first, so a second run cannot send it twice or overwrite a newer step.
+    const claimed = await adminDb.runTransaction(async (tx) => {
+      const current = (await tx.get(doc.ref)).data() as Offer | undefined;
+      if (!current || current.status !== offer.status || reminderDue({ ...current, id: offer.id } as Offer, now)?.count !== due.count) return false;
+      tx.update(doc.ref, { [due.who === "trainee" ? "traineeTokenHash" : "supervisorTokenHash"]: hash, log: [...(current.log || []), entry], updatedAt: at });
+      return true;
+    });
+    if (!claimed) continue;
+    const fresh = { ...offer, log: [...offer.log, entry] };
+    await safeMail(`reminder ${offer.id}`, () => sendSigningReminder(fresh, token, due.who));
+    if (due.last) await safeMail(`reminder admin ${offer.id}`, () => sendAgreementEmail({
+      to: ADMIN_EMAIL,
+      subject: `تأخر ${due.who === "trainee" ? "المتدرب" : "المشرف"} في التوقيع | ${offer.trainee.name}`,
+      title: "تذكيرات بدون استجابة",
+      paragraphs: [
+        `أرسلنا ${REMINDER_MAX} تذكيرات ${due.who === "trainee" ? `للمتدرب ${offer.trainee.name}` : `للمشرف ${offer.supervisor.name}`} بخصوص ${offer.status === "quote_sent" ? `عرض السعر ${offer.quoteNo}` : `الاتفاقية ${offer.agreementNo}`}، ولم تكتمل الخطوة بعد.`,
+        "لن تُرسل تذكيرات تلقائية أخرى لهذه الخطوة؛ يُفضّل التواصل معه مباشرة.",
+      ],
+      button: { label: "فتح الاتفاقيات", url: adminLink() },
+    }));
+    sent += 1;
+  }
+  return { sent };
+}
+
+async function sendSigningReminder(o: Offer, token: string, who: "trainee" | "supervisor") {
+  const note = "هذا الرابط يحل محل الروابط السابقة.";
+  if (who === "supervisor") {
+    return sendAgreementEmail({
+      to: o.supervisor.email,
+      subject: `تذكير: اتفاقية إشراف بانتظار توقيعك | ${o.trainee.name}`,
+      title: `أهلًا ${o.supervisor.name}`,
+      paragraphs: [`وقّع ${o.trainee.name} اتفاقية خدمة الإشراف ${o.agreementNo}، وما زالت بانتظار توقيعك ليبدأ الإشراف.`, note],
+      button: { label: "راجع الاتفاقية ووقّعها", url: signLink(token) },
+    });
+  }
+  if (o.status === "quote_sent") {
+    return sendAgreementEmail({
+      to: o.trainee.email,
+      subject: `تذكير: عرض سعر خدمة الإشراف | ${o.quoteNo}`,
+      title: `أهلًا ${o.trainee.name}`,
+      paragraphs: [`عرض سعر خدمة الإشراف ما زال بانتظار موافقتك، وهو صالح حتى ${o.validUntil}.`, note],
+      button: { label: "اطّلع على العرض", url: signLink(token) },
+    });
+  }
+  return sendAgreementEmail({
+    to: o.trainee.email,
+    subject: `تذكير: اتفاقية الإشراف بانتظار توقيعك | ${o.agreementNo}`,
+    title: `أهلًا ${o.trainee.name}`,
+    paragraphs: ["وافقت على عرض السعر، واتفاقية خدمة الإشراف ما زالت بانتظار توقيعك.", note],
+    button: { label: "وقّع الاتفاقية", url: signLink(token) },
+  });
+}

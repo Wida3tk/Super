@@ -1,4 +1,5 @@
 import { cookies } from 'next/headers';
+import { syncActivations } from '@/lib/auth/accountActivation';
 import { redirect } from 'next/navigation';
 import AdminPageLayout from '@/components/admin/layout/AdminPageLayout';
 import TraineeManagementWorkspace from '@/components/admin/TraineeManagementWorkspace';
@@ -18,6 +19,8 @@ export default async function TraineesPage({ params, searchParams }: Props) {
     const { adminAuth, adminDb } = await import('@/lib/firebase/admin');
     const decoded = await adminAuth.verifySessionCookie(sessionCookie, true);
     if (decoded.email?.toLowerCase() !== process.env.ADMIN_EMAIL?.toLowerCase()) redirect(`/${locale}/login?portal=admin`);
+    // Invited accounts that have signed in since show as activated.
+    await syncActivations().catch((e) => console.error('[admin] activation sync:', e));
     const today = new Date().toISOString().slice(0, 10);
     const currentMonth = today.slice(0, 7);
     // About three months of rows: last-logged dates and pace for each trainee.

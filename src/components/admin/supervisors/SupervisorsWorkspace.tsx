@@ -233,6 +233,7 @@ export default function SupervisorsWorkspace({ locale, people, roster, months, f
                 <span className="sv-card-flags">
                   {flags.map((k) => <em key={k} className={`sk-chip ${STANDINGS[k].tone}`}>{STANDINGS[k].label} {card!.counts[k]}</em>)}
                   {disputes > 0 && <em className="sk-chip danger">اعتراض {disputes}</em>}
+                  {person.isActive !== false && !evaluatorOnly && !person.isProtectedAdmin && person.accountStatus !== "active" && <em className="sk-chip warning">{person.accountStatus === "invited" ? "مدعو ولم يفعّل" : "لم تُرسل له دعوة"}</em>}
                   {!flags.length && !disputes && (card?.active ? <span className="sv-ok">كل المتدربين على المسار</span> : <span className="sv-dim">لا متدربين حاليًا</span>)}
                 </span>
               </article>

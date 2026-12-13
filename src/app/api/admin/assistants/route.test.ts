@@ -1,17 +1,18 @@
 import { beforeEach, expect, it, vi } from "vitest";
-const state = vi.hoisted(() => ({ admin: true, duplicates: false, accountExists: false, storedActive: true, authFailure: false,
+const state = vi.hoisted(() => ({ existingUser: null as any, clientExists: false, admin: true, duplicates: false, accountExists: false, storedActive: true, authFailure: false,
   created: vi.fn(), claims: vi.fn(), update: vi.fn(), revoke: vi.fn(), writes: [] as any[] }));
 vi.mock("@/lib/auth/serverAuth", () => ({ requireAdmin: async () => state.admin ? { uid: "root" } : null }));
 vi.mock("@/lib/firebase/admin", () => {
   const ref = (path: string): any => ({ path, doc: (id = "audit") => ref(`${path}/${id}`), where: () => ref(path), limit: () => ref(path),
     update: async (data: any) => { state.storedActive = data.active; state.writes.push({ path, data }); },
-    get: async () => path.startsWith("administrativeAssistants/") ? { exists: state.accountExists, data: () => ({ active: state.storedActive }) } : { empty: !state.duplicates, docs: [] },
+    get: async () => path.startsWith("clients/") ? { exists: state.clientExists } : path.startsWith("administrativeAssistants/") ? { exists: state.accountExists, data: () => ({ active: state.storedActive }) } : { empty: !state.duplicates, docs: [] },
   });
   return {
-    adminAuth: { createUser: state.created, setCustomUserClaims: state.claims,
+    adminAuth: { getUserByEmail: async () => state.existingUser, createUser: state.created, setCustomUserClaims: state.claims,
       updateUser: async (...args: any[]) => { state.update(...args); if (state.authFailure) throw new Error("offline"); }, revokeRefreshTokens: state.revoke },
     adminDb: { collection: ref, batch: () => ({
       create: (r: any, data: any) => state.writes.push({ path: r.path, data }),
+      delete: (r: any) => state.writes.push({ path: r.path, deleted: true }),
       update: (r: any, data: any) => { state.storedActive = data.active; state.writes.push({ path: r.path, data }); }, commit: async () => {},
     }) },
   };
@@ -19,7 +20,7 @@ vi.mock("@/lib/firebase/admin", () => {
 import { GET, POST, PATCH } from "./route";
 const request = (data: any) => new Request("https://test/api/admin/assistants", { method: "POST", body: JSON.stringify(data) }) as never;
 beforeEach(() => {
-  vi.clearAllMocks(); process.env.ADMIN_EMAIL = "root@test.org"; state.admin = true; state.duplicates = false; state.accountExists = false; state.storedActive = true; state.authFailure = false; state.writes = [];
+  vi.clearAllMocks(); process.env.ADMIN_EMAIL = "root@test.org"; state.admin = true; state.duplicates = false; state.accountExists = false; state.storedActive = true; state.authFailure = false; state.writes = []; state.existingUser = null; state.clientExists = false;
   state.created.mockResolvedValue({ uid: "new-assistant" });
 });
 it("only the primary administrator can list, create or alter staff access", async () => {
@@ -54,4 +55,20 @@ it("disabling an account revokes existing sessions", async () => {
   state.accountExists = true;
   expect((await PATCH(request({ id: "staff", active: false, scope: "all", supervisorIds: [] }))).status).toBe(200);
   expect(state.storedActive).toBe(false); expect(state.revoke).toHaveBeenCalledWith("staff");
+});
+
+it("turns a «تسجيل جديد» sign-up with the same email into the assistant, and refuses any other existing login", async () => {
+  state.created.mockRejectedValue({ code: "auth/email-already-exists" });
+  state.existingUser = { uid: "signup", customClaims: {} };
+  state.clientExists = true;
+  const ok = await POST(request({ name: "Helper", email: "helper@test.org", scope: "all", supervisorIds: [] }));
+  expect(ok.status).toBe(200);
+  expect(state.claims).toHaveBeenCalledWith("signup", { role: "administrative_assistant" });
+  expect(state.writes).toContainEqual({ path: "clients/signup", deleted: true });
+  expect(state.writes.some(w => w.path === "administrativeAssistants/signup")).toBe(true);
+  expect(state.update).not.toHaveBeenCalled();
+  vi.clearAllMocks(); state.writes = [];
+  state.existingUser = { uid: "staff", customClaims: { role: "accountant" } };
+  expect((await POST(request({ name: "Helper", email: "helper@test.org", scope: "all", supervisorIds: [] }))).status).toBe(409);
+  expect(state.claims).not.toHaveBeenCalled(); expect(state.writes).toEqual([]);
 });

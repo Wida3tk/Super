@@ -254,7 +254,11 @@ export function FinancialPlan({ plan }: { plan: any }) {
         </div>
       </section>
     );
-  const installments = plan.installments || [];
+  const riyadhToday = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" }).format(new Date());
+  // Unpaid and past due shows as late even before anyone updates the plan.
+  const installments = (plan.installments || []).map((x: any) =>
+    x.status === "due" && x.dueDate && x.dueDate < riyadhToday ? { ...x, status: "overdue" } : x,
+  );
   const total = Number(plan.totalAmount || 0),
     paid = Number(plan.paidAmount || 0),
     balance = Math.max(0, total - paid);
@@ -290,6 +294,9 @@ export function FinancialPlan({ plan }: { plan: any }) {
               <b>{x.title || `القسط ${i + 1}`}</b>
               <span>{money(Number(x.amount || 0))}</span>
               <span>{x.dueDate || "—"}</span>
+              {x.paymentLink && x.status !== "paid" && x.status !== "cancelled" ? (
+                <a className="ops-pay" href={x.paymentLink} target="_blank" rel="noopener noreferrer">ادفع الآن</a>
+              ) : null}
               <em className={x.status}>
                 {x.status === "paid"
                   ? "مدفوع"
@@ -304,11 +311,11 @@ export function FinancialPlan({ plan }: { plan: any }) {
         </div>
       </div>
       <div className="finance-note">
-        هذه البيانات للعرض فقط ويتم تحديثها من نظام العمليات. للاستفسار تواصل مع
+        هذه البيانات للعرض فقط وتحدّثها الإدارة المالية عند كل سداد. للاستفسار تواصل مع
         الإدارة المالية.
       </div>
     </section>
   );
 }
 
-const css = `.ops{color:#001442}.ops-card,.finance-empty{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:19px}.ops-card h3{margin:0 0 15px}.ops-summary,.finance-head{display:grid;grid-template-columns:180px 180px 1fr;gap:12px;margin-bottom:14px}.ops-summary>div,.finance-head>div{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:15px}.ops-summary span,.finance-head span{display:block;color:#718096;font-size:11px}.ops-summary b,.finance-head b{display:block;font-size:24px;margin-top:5px}.ops-summary p{background:#eef4ff;color:#31508c;border-radius:14px;padding:15px;font-size:12px;line-height:1.8}.ops-list{display:grid;gap:8px}.ops-list article{display:flex;align-items:center;gap:12px;border:1px solid #edf1f6;border-radius:11px;padding:11px}.ops-list article div{flex:1}.ops-list b{display:block;font-size:13px}.ops-list small{display:block;color:#718096;margin-top:3px}.ops-badge{font-size:10px;padding:4px 8px;border-radius:99px;background:#fff7ed;color:#9a3412}.ops-badge.warning,.ops-badge.rejected{background:#fef2f2;color:#b91c1c}.ops-badge.approved{background:#ecfdf5;color:#047857}.ops-badge.pending{background:#eef4ff;color:#0d40fc}.request-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.ops label{display:block;font-size:12px;color:#64748b;margin-top:12px}.ops input,.ops select,.ops textarea{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid #d8dfeb;border-radius:9px;font:inherit}.ops textarea{min-height:100px;resize:vertical}.date-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ops-primary{border:0;background:#0d40fc;color:#fff;border-radius:9px;padding:10px 16px;font-weight:700;margin-top:13px}.ops-message,.finance-note{background:#eff8ff;color:#075985;border-radius:9px;padding:10px;margin-top:12px;font-size:12px}.ops-empty{text-align:center;color:#8898aa;padding:30px;font-size:12px}.finance-empty{text-align:center;padding:45px}.finance-empty>div{font-size:35px;color:#0d40fc}.finance-empty p{color:#718096;max-width:520px;margin:8px auto;line-height:1.8}.finance-empty span{font-size:11px;color:#94a3b8}.finance-title{display:flex;justify-content:space-between;align-items:center}.finance-title small{color:#8898aa}.installments article{display:grid;grid-template-columns:1.5fr 1fr 1fr auto;gap:10px;padding:12px;border-top:1px solid #edf1f6;font-size:12px}.installments em{font-style:normal;padding:3px 8px;border-radius:99px;background:#fff7ed;color:#9a3412}.installments em.paid{background:#ecfdf5;color:#047857}.installments em.overdue{background:#fef2f2;color:#b91c1c}@media(max-width:800px){.ops-summary,.finance-head,.request-grid{grid-template-columns:1fr}.date-grid{grid-template-columns:1fr}.installments article{grid-template-columns:1fr 1fr}.ops-summary p{margin:0}}`;
+const css = `.ops{color:#001442}.ops-card,.finance-empty{background:#fff;border:1px solid #e2e8f0;border-radius:16px;padding:19px}.ops-card h3{margin:0 0 15px}.ops-summary,.finance-head{display:grid;grid-template-columns:180px 180px 1fr;gap:12px;margin-bottom:14px}.ops-summary>div,.finance-head>div{background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:15px}.ops-summary span,.finance-head span{display:block;color:#718096;font-size:11px}.ops-summary b,.finance-head b{display:block;font-size:24px;margin-top:5px}.ops-summary p{background:#eef4ff;color:#31508c;border-radius:14px;padding:15px;font-size:12px;line-height:1.8}.ops-list{display:grid;gap:8px}.ops-list article{display:flex;align-items:center;gap:12px;border:1px solid #edf1f6;border-radius:11px;padding:11px}.ops-list article div{flex:1}.ops-list b{display:block;font-size:13px}.ops-list small{display:block;color:#718096;margin-top:3px}.ops-badge{font-size:10px;padding:4px 8px;border-radius:99px;background:#fff7ed;color:#9a3412}.ops-badge.warning,.ops-badge.rejected{background:#fef2f2;color:#b91c1c}.ops-badge.approved{background:#ecfdf5;color:#047857}.ops-badge.pending{background:#eef4ff;color:#0d40fc}.request-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}.ops label{display:block;font-size:12px;color:#64748b;margin-top:12px}.ops input,.ops select,.ops textarea{display:block;width:100%;margin-top:6px;padding:10px;border:1px solid #d8dfeb;border-radius:9px;font:inherit}.ops textarea{min-height:100px;resize:vertical}.date-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.ops-primary{border:0;background:#0d40fc;color:#fff;border-radius:9px;padding:10px 16px;font-weight:700;margin-top:13px}.ops-message,.finance-note{background:#eff8ff;color:#075985;border-radius:9px;padding:10px;margin-top:12px;font-size:12px}.ops-empty{text-align:center;color:#8898aa;padding:30px;font-size:12px}.finance-empty{text-align:center;padding:45px}.finance-empty>div{font-size:35px;color:#0d40fc}.finance-empty p{color:#718096;max-width:520px;margin:8px auto;line-height:1.8}.finance-empty span{font-size:11px;color:#94a3b8}.finance-title{display:flex;justify-content:space-between;align-items:center}.finance-title small{color:#8898aa}.ops-pay{justify-self:start;background:#0d40fc;color:#fff;border-radius:99px;padding:3px 10px;text-decoration:none;font-weight:700}.installments article{display:grid;grid-template-columns:1.5fr 1fr 1fr auto auto;gap:10px;padding:12px;border-top:1px solid #edf1f6;font-size:12px}.installments em{font-style:normal;padding:3px 8px;border-radius:99px;background:#fff7ed;color:#9a3412}.installments em.paid{background:#ecfdf5;color:#047857}.installments em.overdue{background:#fef2f2;color:#b91c1c}@media(max-width:800px){.ops-summary,.finance-head,.request-grid{grid-template-columns:1fr}.date-grid{grid-template-columns:1fr}.installments article{grid-template-columns:1fr 1fr}.ops-summary p{margin:0}}`;
