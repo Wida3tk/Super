@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, documentNumber, installmentSchedule, isOverdue, paidTotal, validPaymentLink, nextActor, pricingErrors, suggestedClientRate, supervisorHourlyRate, totals, validNationalId, validSignature } from "./model";
+import { addMonths, documentNumber, installmentSchedule, isOverdue, paidTotal, validPaymentLink, nextActor, pricingErrors, suggestedClientRate, supervisorHourlyRate, totals, validNationalId, validSignature, reminderDue } from "./model";
 
 describe("agreement pricing", () => {
   it("matches the signed quote of a QBA trainee (beginner QBA supervisor, 100 h over 18 months)", () => {
@@ -83,5 +83,37 @@ describe("instalments", () => {
     expect(validPaymentLink("http://pay.example.com")).toBe(false);
     expect(validPaymentLink("javascript:alert(1)")).toBe(false);
     expect(validPaymentLink("")).toBe(false);
+  });
+});
+
+describe("automatic signing reminders", () => {
+  const base = { createdAt: "2026-12-01T08:00:00Z", validUntil: "2026-12-15", log: [] as { e: string; at: string; by: string; who: string }[] };
+  const at = (iso: string) => new Date(iso);
+
+  it("waits two days, then reminds whoever is next", () => {
+    expect(reminderDue({ ...base, status: "quote_sent" }, at("2026-12-02T08:00:00Z"))).toBeNull();
+    expect(reminderDue({ ...base, status: "quote_sent" }, at("2026-12-03T08:00:00Z"))).toEqual({ who: "trainee", count: 1, last: false });
+    expect(reminderDue({ ...base, status: "trainee_signing", quoteAcceptedAt: "2026-12-05T10:00:00Z" }, at("2026-12-06T08:00:00Z"))).toBeNull();
+    expect(reminderDue({ ...base, status: "trainee_signing", quoteAcceptedAt: "2026-12-05T10:00:00Z" }, at("2026-12-07T08:00:00Z"))?.who).toBe("trainee");
+    expect(reminderDue({ ...base, status: "supervisor_signing", traineeSignedAt: "2026-12-05T10:00:00Z" }, at("2026-12-07T08:00:00Z"))?.who).toBe("supervisor");
+  });
+
+  it("counts reminders per step, restarts the wait after a manual resend, and stops after three", () => {
+    const step = { ...base, status: "supervisor_signing" as const, traineeSignedAt: "2026-12-01T08:00:00Z" };
+    const r = (at: string, e = "auto_reminder") => ({ e, at, by: "system", who: "system" });
+    expect(reminderDue({ ...step, log: [r("2026-12-03T08:00:00Z")] }, at("2026-12-04T08:00:00Z"))).toBeNull();
+    expect(reminderDue({ ...step, log: [r("2026-12-03T08:00:00Z")] }, at("2026-12-05T08:00:00Z"))).toEqual({ who: "supervisor", count: 2, last: false });
+    expect(reminderDue({ ...step, log: [r("2026-12-03T08:00:00Z"), r("2026-12-05T08:00:00Z", "resent")] }, at("2026-12-06T08:00:00Z"))).toBeNull();
+    expect(reminderDue({ ...step, log: [r("2026-12-03T08:00:00Z"), r("2026-12-05T08:00:00Z")] }, at("2026-12-07T08:00:00Z"))).toEqual({ who: "supervisor", count: 3, last: true });
+    expect(reminderDue({ ...step, log: [r("2026-12-03T08:00:00Z"), r("2026-12-05T08:00:00Z"), r("2026-12-07T08:00:00Z")] }, at("2026-12-20T08:00:00Z"))).toBeNull();
+    // Reminders from the trainee's earlier step do not count for the supervisor.
+    expect(reminderDue({ ...step, traineeSignedAt: "2026-12-10T08:00:00Z", log: [r("2026-12-03T08:00:00Z"), r("2026-12-05T08:00:00Z"), r("2026-12-07T08:00:00Z")] }, at("2026-12-12T08:00:00Z"))?.count).toBe(1);
+  });
+
+  it("never reminds on an expired quote or a finished, cancelled or payment step", () => {
+    expect(reminderDue({ ...base, status: "quote_sent", validUntil: "2026-12-02" }, at("2026-12-03T08:00:00Z"))).toBeNull();
+    for (const status of ["payment_pending", "admin_review", "approved", "cancelled"] as const) {
+      expect(reminderDue({ ...base, status, traineeSignedAt: "2026-12-01T08:00:00Z" }, at("2026-12-09T08:00:00Z"))).toBeNull();
+    }
   });
 });

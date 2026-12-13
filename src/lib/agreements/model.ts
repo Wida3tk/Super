@@ -248,5 +248,31 @@ export const LOG_LABEL: Record<string, string> = {
   payment_link_sent: "أرسل رابط السداد",
   payment_confirmed: "أكّد السداد",
   resent: "أعاد إرسال الرابط",
+  auto_reminder: "أُرسل تذكير تلقائي",
   cancelled: "ألغى العرض",
 };
+
+/** Automatic reminders: the first after this many days of waiting, then at this interval. */
+export const REMINDER_EVERY_DAYS = 2;
+export const REMINDER_MAX = 3;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Who should get an automatic reminder now, if anyone. The wait starts when the step began or when
+ * the link was last sent (by hand or by an earlier reminder); reminders stop after REMINDER_MAX per
+ * step, and an expired quote is left to the admin.
+ */
+export function reminderDue(o: Pick<Offer, "status" | "createdAt" | "quoteAcceptedAt" | "traineeSignedAt" | "validUntil" | "log">, now: Date) {
+  const who = o.status === "quote_sent" || o.status === "trainee_signing" ? "trainee" : o.status === "supervisor_signing" ? "supervisor" : null;
+  if (!who) return null;
+  const stepStart = o.status === "quote_sent" ? o.createdAt : o.status === "trainee_signing" ? o.quoteAcceptedAt : o.traineeSignedAt;
+  if (!stepStart) return null;
+  if (o.status === "quote_sent" && o.validUntil < new Date(now.getTime() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10)) return null;
+  const sends = (o.log || []).filter((x) => (x.e === "auto_reminder" || x.e === "resent") && x.at > stepStart);
+  const sent = sends.filter((x) => x.e === "auto_reminder").length;
+  if (sent >= REMINDER_MAX) return null;
+  const last = [stepStart, ...sends.map((x) => x.at)].sort().pop()!;
+  // The job runs once a day, so allow half a day of slack: the reminder goes out on the second morning.
+  if (now.getTime() - new Date(last).getTime() < (REMINDER_EVERY_DAYS - 0.5) * DAY_MS) return null;
+  return { who, count: sent + 1, last: sent + 1 === REMINDER_MAX } as const;
+}
