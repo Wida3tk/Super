@@ -34,6 +34,7 @@ export default function AgreementsBoard() {
   const [filter, setFilter] = useState("open");
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [preview, setPreview] = useState("");
 
   const load = useCallback(async () => {
     const res = await fetch("/api/admin/agreements", { cache: "no-store" });
@@ -80,7 +81,17 @@ export default function AgreementsBoard() {
     return true;
   };
   const create = async () => {
-    if (await post({ action: "create", ...form }, "create", `أُرسل عرض السعر إلى ${form.traineeEmail}.`)) { setForm(EMPTY); setShowForm(false); }
+    if (await post({ action: "create", ...form }, "create", `أُرسل عرض السعر إلى ${form.traineeEmail}.`)) { setForm(EMPTY); setShowForm(false); setPreview(""); }
+  };
+  /** The quote exactly as the trainee will see it, before anything is saved or sent. */
+  const openPreview = async () => {
+    setBusy("preview");
+    setMsg(null);
+    const res = await fetch("/api/admin/agreements", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "preview", ...form }) });
+    const data = await res.json().catch(() => ({}));
+    setBusy("");
+    if (!res.ok || !data.html) return setMsg({ ok: false, text: data.message || "تعذّرت المعاينة." });
+    setPreview(data.html);
   };
 
   const overdue = useCallback((o: Row) => !!o.planId && (plans[o.planId]?.installments || []).some((x) => isOverdue(x, today)), [plans, today]);
@@ -124,11 +135,11 @@ export default function AgreementsBoard() {
                 {(Object.keys(TIER_LABEL) as SupervisorTier[]).map((k) => <option key={k} value={k}>{TIER_LABEL[k]}</option>)}
               </select>
             </label>
-            <label>{LICENSES[form.license].perMonth ? "ساعات الإشراف شهريًا" : "ساعات الإشراف"}<input type="number" min={1} value={form.hours} onChange={(e) => set({ hours: Number(e.target.value) })} /></label>
-            <label>المدة بالأشهر<input type="number" min={1} max={36} value={form.months} onChange={(e) => set({ months: Number(e.target.value) })} /></label>
+            <label>{LICENSES[form.license].perMonth ? "ساعات الإشراف شهريًا" : "ساعات الإشراف"}<input type="number" min={1} value={form.hours} onChange={(e) => set({ hours: Number(e.target.value) })} /><small>تلقائي حسب الرخصة، وتقدر تعدّله.</small></label>
+            <label>المدة بالأشهر<input type="number" min={1} max={36} value={form.months} onChange={(e) => set({ months: Number(e.target.value) })} /><small>تلقائي حسب الرخصة، وتقدر تعدّله.</small></label>
             <label>سعر الساعة للمتدرب قبل الضريبة
               <input type="number" min={0} step="0.01" value={form.clientRate} onChange={(e) => set({ clientRate: Number(e.target.value) })} />
-              <small>{form.license === "ABAT" ? "سعر ABAT الثابت 100 ر.س" : supRate ? `سعر المشرف ${supRate} + عمولة ${DEFAULT_COMMISSION * 100}٪` : "أدخل السعر يدويًا لهذه الرخصة"}</small>
+              <small>{form.license === "ABAT" ? "سعر ABAT الثابت 100 ر.س" : supRate ? `سعر المشرف ${supRate} + عمولة ${DEFAULT_COMMISSION * 100}٪` : "أدخل السعر يدويًا لهذه الرخصة"}{supRate || form.license === "ABAT" ? "، وتقدر تعدّله" : ""}</small>
             </label>
             <label>خصم (ر.س، اختياري)<input type="number" min={0} value={form.discount} onChange={(e) => set({ discount: Number(e.target.value) })} /></label>
           </div>
@@ -141,10 +152,26 @@ export default function AgreementsBoard() {
             </div>
           )}
           <div className="ag-actions">
-            <button type="button" className="ag-btn is-primary" disabled={busy === "create"} onClick={create}>{busy === "create" ? "جارٍ الإرسال…" : "أرسل عرض السعر للمتدرب"}</button>
-            <span style={{ fontSize: 12.5, color: "#5b6880" }}>يصل المتدرب رابط يوافق فيه على العرض ويوقّع الاتفاقية بدون حساب.</span>
+            <button type="button" className="ag-btn is-primary" disabled={!!busy} onClick={openPreview}>{busy === "preview" ? "جارٍ تجهيز المعاينة…" : "معاينة قبل الإرسال"}</button>
+            <span style={{ fontSize: 12.5, color: "#5b6880" }}>تشوف عرض السعر كما سيصل للمتدرب، ثم ترسله أو ترجع للتعديل.</span>
           </div>
         </section>
+      )}
+
+      {preview && (
+        <div className="ag-preview" role="dialog" aria-modal="true" aria-label="معاينة عرض السعر">
+          <div className="ag-preview-box">
+            <div className="ag-preview-bar">
+              <b>معاينة عرض السعر · {form.traineeName}</b>
+              <span className="ag-actions" style={{ marginTop: 0 }}>
+                <button type="button" className="ag-btn" disabled={busy === "create"} onClick={() => setPreview("")}>رجوع للتعديل</button>
+                <button type="button" className="ag-btn is-primary" disabled={busy === "create"} onClick={create}>{busy === "create" ? "جارٍ الإرسال…" : `أرسل إلى ${form.traineeEmail}`}</button>
+              </span>
+            </div>
+            {msg && !msg.ok && <p className="ag-note is-bad" role="status">{msg.text}</p>}
+            <iframe title="عرض السعر" srcDoc={preview} sandbox="" />
+          </div>
+        </div>
       )}
 
       <div className="ag-tabs" role="group" aria-label="تصفية">

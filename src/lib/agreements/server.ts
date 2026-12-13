@@ -123,7 +123,7 @@ export async function notifyQuoteSent(o: Offer, token: string) {
     subject: `عرض سعر خدمة الإشراف | ${o.quoteNo}`,
     title: `أهلًا ${o.trainee.name}`,
     paragraphs: [
-      `جهّزنا لك عرض سعر خدمة الإشراف لرخصة ${LICENSES[o.pricing.license].label} مع ${o.supervisor.name}.`,
+      `جهّزنا لك عرض سعر خدمة الإشراف لرخصة ${LICENSES[o.pricing.license].label}.`,
       `القسط الشهري ${t.monthly.toLocaleString("en-US")} ر.س على ${o.pricing.months} شهرًا، شاملًا الضريبة.`,
       "اطّلع على العرض ووقّع موافقتك عليه، وبعدها تظهر لك اتفاقية الإشراف للتوقيع في نفس الصفحة.",
     ],
