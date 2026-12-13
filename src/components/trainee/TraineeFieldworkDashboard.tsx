@@ -1,5 +1,6 @@
 "use client";
 
+import SupervisionBookingPanel from "@/components/supervisionBooking/SupervisionBookingPanel";
 import { useEffect, useMemo, useState } from "react";
 import { ChatInbox, useUnreadMessages } from "@/components/messages/Chat";
 import { useRouter } from "next/navigation";
@@ -49,13 +50,13 @@ const categoryLabels: Record<string, string> = {
 
 type TabKey =
   | "overview" | "hours" | "hoursGuide" | "plan" | "competency" | "meetings" | "documents" | "agreement"
-  | "improvement" | "reports" | "policies" | "attendance" | "requests" | "finance" | "account" | "messages";
+  | "improvement" | "reports" | "policies" | "attendance" | "requests" | "finance" | "account" | "messages" | "booking";
 
-/** Fifteen sections, five groups: the group row stays short, the sub-row shows only what belongs together. */
+/** Sixteen sections, six groups: the group row stays short, the sub-row shows only what belongs together. */
 const TAB_GROUPS: { key: string; label: string; icon: string; tabs: [TabKey, string][] }[] = [
   { key: "home", label: "نظرة عامة", icon: "overview", tabs: [["overview", "نظرة عامة"]] },
   { key: "hours", label: "الساعات", icon: "hours", tabs: [["hours", "سجل الساعات"], ["hoursGuide", "دليل التسجيل"], ["attendance", "الغياب والإنذارات"]] },
-  { key: "supervision", label: "الإشراف والتقييم", icon: "competency", tabs: [["plan", "خطة الإشراف"], ["meetings", "الاجتماعات والمهام"], ["competency", "تقييم الكفاءة"], ["reports", "تقارير التقدم"], ["improvement", "تحسين الأداء"]] },
+  { key: "supervision", label: "الإشراف والتقييم", icon: "competency", tabs: [["booking", "جلسات الإشراف"], ["plan", "خطة الإشراف"], ["meetings", "الاجتماعات والمهام"], ["competency", "تقييم الكفاءة"], ["reports", "تقارير التقدم"], ["improvement", "تحسين الأداء"]] },
   { key: "messages", label: "المحادثات", icon: "messages", tabs: [["messages", "المحادثات"]] },
   { key: "files", label: "الملفات والاتفاقية", icon: "documents", tabs: [["documents", "المستندات"], ["agreement", "الاتفاقية"], ["finance", "الخطة المالية"], ["policies", "السياسات"]] },
   { key: "account", label: "حسابي وطلباتي", icon: "account", tabs: [["requests", "طلباتي"], ["account", "إعدادات الحساب"]] },
@@ -81,6 +82,7 @@ export default function TraineeFieldworkDashboard({
   useEffect(() => {
     const query = new URLSearchParams(window.location.search);
     if (query.get("tab") === "messages") { setActiveTab("messages"); setChatId(query.get("chat")); }
+    if (query.get("tab") === "booking") setActiveTab("booking");
   }, []);
   const [unreadMessages, setUnreadMessages] = useUnreadMessages("trainee", activeTab !== "messages");
   const activeGroup = TAB_GROUPS.find((group) => group.tabs.some(([key]) => key === activeTab)) || TAB_GROUPS[0];
@@ -939,6 +941,7 @@ export default function TraineeFieldworkDashboard({
           />
         )}
         {activeTab === "policies" && <SupervisionPolicies audience="trainee" />}
+        {activeTab === "booking" && <SupervisionBookingPanel />}
         {activeTab === "messages" && <ChatInbox as="trainee" initialId={chatId} onUnread={setUnreadMessages} />}
         {activeTab === "attendance" && (
           <AttendanceRecord sessions={supervisionFile?.attendance || []} />

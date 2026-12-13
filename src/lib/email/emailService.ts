@@ -364,6 +364,18 @@ export async function sendCompetencyEmail(data: CompetencyEmail): Promise<void> 
   await sendEmail(data.to, data.subject, renderCompetencyEmail(data));
 }
 
+/** A supervision appointment was booked, scheduled or cancelled. */
+export async function sendSupervisionAppointmentEmail(data: { to: string; subject: string; title: string; lines: string[]; path: string; button: string }): Promise<void> {
+  const html = baseTemplate(`
+    <h2>${escapeHtml(data.title)}</h2>
+    ${data.lines.map((line) => `<p>${escapeHtml(line)}</p>`).join("")}
+    <div style="text-align:center;margin:24px 0;">
+      <a href="${APP_URL}${data.path}" class="btn">${escapeHtml(data.button)}</a>
+    </div>
+  `);
+  await sendEmail(data.to, data.subject, html);
+}
+
 /** Supervision quotes and agreements: a short message with an optional button and PDF attachments. */
 export async function sendAgreementEmail(data: {
   to: string | string[];
