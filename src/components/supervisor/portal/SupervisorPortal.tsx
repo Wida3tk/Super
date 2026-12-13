@@ -5,6 +5,7 @@ import LogoutButton from "@/components/LogoutButton";
 import UiIcon from "@/components/ui/UiIcon";
 import SupervisionPolicies from "@/components/policies/SupervisionPolicies";
 import AvailabilityManager from "@/components/supervisor/AvailabilityManager";
+import SupervisorCalendar from "@/components/calendar/SupervisorCalendar";
 import SupervisionScheduler from "@/components/supervisionBooking/SupervisionScheduler";
 import BookingsManager from "@/components/supervisor/BookingsManager";
 import FieldworkReview from "@/components/supervisor/FieldworkReview";
@@ -23,7 +24,7 @@ import "@/styles/admin-today.css";
 import "@/styles/supervisor.css";
 
 type Cycle = ReturnType<typeof buildMonthCycle>;
-type Section = "today" | "trainees" | "competency" | "messages" | "scheduling" | "bookings" | "policies";
+type Section = "today" | "calendar" | "trainees" | "competency" | "messages" | "scheduling" | "bookings" | "policies";
 type FileTab = "summary" | "sessions" | "review" | "chat" | "plan" | "records" | "files";
 
 const MONTH_NAMES = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
@@ -67,6 +68,7 @@ export default function SupervisorPortal(props: Props) {
     { key: "messages", label: "المحادثات", icon: "message" },
   ] : [
     { key: "today", label: "اليوم", icon: "home" },
+    { key: "calendar", label: "التقويم", icon: "calendar" },
     { key: "trainees", label: isConsultant ? "ساعات الإشراف" : "المتدربون", icon: "users" },
     ...(props.competencyRoles?.evaluator || props.competencyRoles?.clinical ? [{ key: "competency" as Section, label: "تقييمات الكفاءة", icon: "star" }] : []),
     { key: "messages", label: "المحادثات", icon: "message" },
@@ -231,6 +233,13 @@ export default function SupervisorPortal(props: Props) {
           <div className="sp-stack">
             <PageHead title="المحادثات" hint="محادثاتك مع متدربيك ومع الإدارة." />
             <ChatInbox as="supervisor" initialId={props.initialChatId || null} onUnread={setUnreadMessages} />
+          </div>
+        )}
+
+        {section === "calendar" && (
+          <div className="sp-stack">
+            <PageHead title="التقويم" hint="مقابلاتك وجلسات الإشراف ومواعيدك المتاحة في مكان واحد. اسحب على أي وقت فاضي لإضافة مواعيد." />
+            <SupervisorCalendar supervisorId={supervisor.id} onOpenSection={(s) => go(s)} />
           </div>
         )}
 
