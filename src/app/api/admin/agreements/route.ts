@@ -13,6 +13,8 @@ import {
   newToken, notifyInstallmentLink, notifyPaymentLink, notifyQuoteSent, numbersFor, nextSequence, offersCol, plansCol,
   provisionTrainee, remindTraineeToSign, retryDrive, riyadhDay, yearInRiyadh,
 } from "@/lib/agreements/server";
+import { quoteHtml } from "@/lib/agreements/templates";
+import { loadAssets } from "@/lib/agreements/pdf";
 
 const clean = (v: unknown, max = 200) => String(v ?? "").trim().slice(0, max);
 const num = (v: unknown) => Number(v);
@@ -63,23 +65,18 @@ export async function POST(req: NextRequest) {
   const meta = clientMeta(req.headers);
   const now = new Date().toISOString();
 
-  if (body.action === "create") {
-    const license = clean(body.license, 10) as TraineeLicense;
-    const trainee = { name: clean(body.traineeName, 120), email: clean(body.traineeEmail, 200).toLowerCase(), phone: clean(body.traineePhone, 30), nationalId: "" };
-    if (!trainee.name || !validEmail(trainee.email) || !trainee.phone || !LICENSES[license])
-      return NextResponse.json({ error: "INVALID_TRAINEE", message: "أكمل اسم المتدرب وبريده وجواله والرخصة." }, { status: 400 });
-    const supSnap = await adminDb.collection("supervisors").doc(clean(body.supervisorId, 100)).get();
-    const sup = supSnap.data();
-    if (!supSnap.exists || !sup?.email) return NextResponse.json({ error: "INVALID_SUPERVISOR", message: "اختر المشرف." }, { status: 400 });
-    const tier: SupervisorTier = body.tier === "expert" ? "expert" : "beginner";
-    const supervisor = {
-      id: supSnap.id, name: clean(sup.name, 120), email: clean(sup.email, 200).toLowerCase(),
-      credential: clean(body.credential, 20) || clean(sup.credential, 20), licenseNo: clean(body.licenseNo, 40), tier,
-    };
-    if (!supervisor.credential) return NextResponse.json({ error: "INVALID_SUPERVISOR", message: "أدخل رخصة المشرف." }, { status: 400 });
-    const pricing: Pricing = { license, hours: num(body.hours), months: num(body.months), clientRate: num(body.clientRate), discount: num(body.discount || 0) };
-    const errors = pricingErrors(pricing);
-    if (errors.length) return NextResponse.json({ error: "INVALID_PRICING", message: errors.join("، ") }, { status: 400 });
+  // Same checks and the same document as «create», shown to the accountant before anything is saved or sent.
+  if (body.action === "preview" || body.action === "create") {
+    const draft = await draftFromForm(body);
+    if ("message" in draft) return NextResponse.json({ error: draft.error, message: draft.message }, { status: 400 });
+    const { trainee, supervisor, pricing } = draft;
+    if (body.action === "preview") {
+      const preview: Offer = {
+        id: "preview", status: "quote_sent", quoteNo: "مسودة", agreementNo: "مسودة", createdAt: now, updatedAt: now, createdBy: admin.uid,
+        validUntil: addDays(QUOTE_VALID_DAYS), trainee, supervisor, pricing, traineeTokenHash: "", supervisorTokenHash: "", log: [],
+      };
+      return NextResponse.json({ success: true, html: quoteHtml(preview, loadAssets()) });
+    }
     const year = yearInRiyadh();
     const { quoteNo, agreementNo } = numbersFor(year, await nextSequence(year));
     const { token, hash } = newToken();
@@ -244,6 +241,29 @@ export async function POST(req: NextRequest) {
   }
 
   return NextResponse.json({ error: "UNKNOWN_ACTION" }, { status: 400 });
+}
+
+type Draft = { trainee: Offer["trainee"]; supervisor: Offer["supervisor"]; pricing: Pricing } | { error: string; message: string };
+
+/** Validates the new-quote form: the trainee, the supervisor and the (editable) pricing. */
+async function draftFromForm(body: Record<string, unknown>): Promise<Draft> {
+  const license = clean(body.license, 10) as TraineeLicense;
+  const trainee = { name: clean(body.traineeName, 120), email: clean(body.traineeEmail, 200).toLowerCase(), phone: clean(body.traineePhone, 30), nationalId: "" };
+  if (!trainee.name || !validEmail(trainee.email) || !trainee.phone || !LICENSES[license])
+    return { error: "INVALID_TRAINEE", message: "أكمل اسم المتدرب وبريده وجواله والرخصة." };
+  const supSnap = await adminDb.collection("supervisors").doc(clean(body.supervisorId, 100) || "-").get();
+  const sup = supSnap.data();
+  if (!supSnap.exists || !sup?.email) return { error: "INVALID_SUPERVISOR", message: "اختر المشرف." };
+  const tier: SupervisorTier = body.tier === "expert" ? "expert" : "beginner";
+  const supervisor = {
+    id: supSnap.id, name: clean(sup.name, 120), email: clean(sup.email, 200).toLowerCase(),
+    credential: clean(body.credential, 20) || clean(sup.credential, 20), licenseNo: clean(body.licenseNo, 40), tier,
+  };
+  if (!supervisor.credential) return { error: "INVALID_SUPERVISOR", message: "أدخل رخصة المشرف." };
+  const pricing: Pricing = { license, hours: num(body.hours), months: num(body.months), clientRate: num(body.clientRate), discount: num(body.discount || 0) };
+  const errors = pricingErrors(pricing);
+  if (errors.length) return { error: "INVALID_PRICING", message: errors.join("، ") };
+  return { trainee, supervisor, pricing };
 }
 
 const ADMIN_LABEL = "الإدارة";
