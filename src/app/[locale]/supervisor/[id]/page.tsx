@@ -1,5 +1,6 @@
 import { notFound, redirect } from "next/navigation";
 import BookingSection from "@/components/booking/BookingSection";
+import { INITIAL_INTERVIEW_BOOKING_OPEN } from "@/lib/onboarding/interviewBooking";
 import Link from "next/link";
 import { normalizeProviderPhotoUrl } from "@/lib/providerPhoto";
 import { getProviderProfile } from "@/data/providerProfiles";
@@ -353,7 +354,7 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
                 </div>
               )}
 
-              {availableDates.length > 0 && (
+              {availableDates.length > 0 && (bookingType === "consultation" || INITIAL_INTERVIEW_BOOKING_OPEN) && (
                 <div className="avail-badge">
                   <div className="avail-dot" />
                   متاح للحجز — {availableDates.length} يوم متاح
@@ -478,6 +479,16 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
                       }}
                     >
                       يتم تجهيز حساب المشرف ومواعيده المتاحة.
+                    </div>
+                  </div>
+                ) : bookingType === "initial_interview" && !INITIAL_INTERVIEW_BOOKING_OPEN ? (
+                  <div style={{ textAlign: "center", padding: "32px 16px" }}>
+                    <div style={{ fontSize: 36, marginBottom: 12 }}>⏳</div>
+                    <div style={{ fontWeight: 700, color: "#001442", marginBottom: 8 }}>
+                      حجز المقابلات الأولية متوقف مؤقتًا
+                    </div>
+                    <div style={{ fontSize: 13, color: "#8898AA", lineHeight: 1.7 }}>
+                      نعمل على تجهيز التسجيل والدفع مباشرة من المنصة، وسيُفتح الحجز قريبًا.
                     </div>
                   </div>
                 ) : seats === 0 && bookingType === "initial_interview" ? (

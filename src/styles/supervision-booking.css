@@ -43,3 +43,4 @@
 .sb-confirm{margin-top:14px;border-top:1px solid #e2e8f0;padding-top:14px;display:grid;gap:10px}
 .sb-link{color:#0d40fc;font-weight:700;text-decoration:none;word-break:break-all}
 @media(max-width:600px){.sb-card{padding:14px}.sb-item{align-items:flex-start}.sb-actions{width:100%}}
+.sb-range{grid-column:1/-1}

@@ -1,3 +1,4 @@
+import { datesInRange } from "@/lib/scheduling/dateRange";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { getAuthenticatedSupervisor, getAuthenticatedTrainee } from "@/lib/auth/serverAuth";
@@ -133,25 +134,26 @@ export async function POST(req: NextRequest) {
     }
 
     if (body.action === "add_slots") {
-      const { date, from, to } = body;
+      const { from, to } = body;
       const duration = Number(body.duration);
-      if (!validDate(date) || !validTime(from) || !validTime(to) || !validDuration(duration)) return fail("أكمل التاريخ والوقت والمدة.");
-      if (!withinBookingWindow(date)) return fail("التاريخ بعيد جدًا.");
+      // `date` is the first day; `toDate` and `weekdays` repeat the same hours over a range.
+      const days = datesInRange(body.date, body.toDate, body.weekdays);
+      if (!days || !validTime(from) || !validTime(to) || !validDuration(duration)) return fail("أكمل التواريخ والوقت والمدة.");
+      if (!days.every((d) => withinBookingWindow(d))) return fail("التاريخ بعيد جدًا.");
       if (!validMeetLink(body.meetLink)) return fail("رابط الاجتماع غير صحيح (يبدأ بـ https).");
-      const times = slotTimes(from, to, duration).filter((t) => startsAfterNow(date, t));
-      if (!times.length) return fail("لا توجد مواعيد قادمة في هذا النطاق.");
-      if (times.length > MAX_SLOTS_PER_REQUEST) return fail(`الحد ${MAX_SLOTS_PER_REQUEST} موعدًا في المرة.`);
+      const wanted = days.flatMap((date) => slotTimes(from, to, duration).filter((t) => startsAfterNow(date, t)).map((time) => ({ date, time, duration })));
+      if (!wanted.length) return fail("لا توجد مواعيد قادمة في هذا النطاق.");
+      if (wanted.length > MAX_SLOTS_PER_REQUEST) return fail(`الحد ${MAX_SLOTS_PER_REQUEST} موعدًا في المرة.`);
       const [appts, mine] = await Promise.all([list<Appointment>(appointments(), "supervisorId", who.id), list<Slot>(slots(), "supervisorId", who.id)]);
       const busy = [...appts.filter((a) => a.status === "scheduled"), ...mine.filter((s) => s.status === "open")];
-      const fresh = times.filter((time) => !busy.some((b) => overlaps(b, { date, time, duration })));
+      const fresh = wanted.filter((w) => !busy.some((b) => overlaps(b, w)));
       const batch = adminDb.batch();
-      for (const time of fresh) {
+      for (const { date, time } of fresh) {
         batch.set(slots().doc(), { supervisorId: who.id, date, time, duration, status: "open", appointmentId: null, meetLink: clean(body.meetLink, 500), createdAt: now });
       }
       if (fresh.length) await batch.commit();
-      return NextResponse.json({ success: true, created: fresh.length, skipped: times.length - fresh.length });
+      return NextResponse.json({ success: true, created: fresh.length, skipped: wanted.length - fresh.length, days: days.length });
     }
-
     if (body.action === "delete_slot") {
       const ref = slots().doc(clean(body.id, 100));
       const snap = await ref.get();
