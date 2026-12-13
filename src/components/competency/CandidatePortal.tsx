@@ -74,7 +74,7 @@ export default function CandidatePortal({ locale, assessment: a, evaluatorName, 
             <LogoutButton locale={locale} />
           </div>
           <div>
-            <h1>تقييم الكفاءة لفني تحليل السلوك</h1>
+            <h1>تقييم الكفاءة لأخصائي تحليل السلوك</h1>
             <p>{TRACK_LABEL[a.track]}{evaluatorName ? ` · مقيّمك: ${evaluatorName}` : ""}</p>
           </div>
           <ol className="cp-steps" aria-label="مراحلك">
