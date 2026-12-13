@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import { addAvailability } from "@/lib/actions/supervisorActions";
+import DateRangeFields, { emptyRange, type DateRange } from "@/components/scheduling/DateRangeFields";
 
 interface Slot {
   id: string;
@@ -15,7 +16,7 @@ interface Props {
 }
 
 export default function AvailabilityManager({ supervisorId }: Props) {
-  const [date, setDate] = useState("");
+  const [range, setRange] = useState<DateRange>(emptyRange);
   const [startTime, setStartTime] = useState("09:00");
   const [endTime, setEndTime] = useState("12:00");
   const [loading, setLoading] = useState(false);
@@ -53,19 +54,22 @@ export default function AvailabilityManager({ supervisorId }: Props) {
     setIsError(false);
     const result = await addAvailability(
       supervisorId,
-      date,
+      range,
       startTime,
       endTime,
     );
     if (result.success) {
-      setMsg(`✅ تمت إضافة ${result.slotsCreated} موعد بنجاح`);
-      setDate("");
+      setMsg(`✅ تمت إضافة ${result.slotsCreated} موعد في ${result.days} يوم`);
+      setRange(emptyRange());
       fetchSlots();
     } else {
       setIsError(true);
       const errMap: Record<string, string> = {
         DATE_IN_PAST: "التاريخ في الماضي",
         INVALID_TIME_RANGE: "نطاق الوقت غير صحيح",
+        INVALID_DATE_RANGE: "فترة التواريخ غير صحيحة",
+        NO_MATCHING_DAYS: "لا توجد أيام مطابقة في هذه الفترة",
+        TOO_MANY_SLOTS: "المواعيد كثيرة في طلب واحد، قسّمي الفترة",
       };
       setMsg(`❌ ${errMap[result.error ?? ""] ?? result.error}`);
     }
@@ -175,15 +179,7 @@ export default function AvailabilityManager({ supervisorId }: Props) {
           <div className="am-body">
             <form onSubmit={handleAdd}>
               <div className="am-field">
-                <label className="am-label">التاريخ</label>
-                <input
-                  className="am-input"
-                  type="date"
-                  value={date}
-                  min={today}
-                  onChange={(e) => setDate(e.target.value)}
-                  required
-                />
+                <DateRangeFields value={range} onChange={setRange} min={today} labelClass="am-label" inputClass="am-input" />
               </div>
               <div className="am-grid2">
                 <div>

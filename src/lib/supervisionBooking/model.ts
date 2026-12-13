@@ -38,7 +38,7 @@ export type Slot = {
 
 export const DURATIONS = [0.5, 1, 1.5, 2] as const;
 export const MAX_DAYS_AHEAD = 120;
-export const MAX_SLOTS_PER_REQUEST = 24;
+export const MAX_SLOTS_PER_REQUEST = 200;
 
 export const STATUS_LABEL: Record<AppointmentStatus, string> = {
   scheduled: "مجدولة",

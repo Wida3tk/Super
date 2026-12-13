@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const mock = vi.hoisted(() => ({ bookings: [] as any[], trainee: null as any, writes: [] as string[] }));
+const mock = vi.hoisted(() => ({ bookings: [] as any[], trainee: null as any, writes: [] as string[], open: true }));
+vi.mock("@/lib/onboarding/interviewBooking", () => ({ get INITIAL_INTERVIEW_BOOKING_OPEN() { return mock.open; } }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Map([["x-real-ip", "1.1.1.1"]]) }));
 vi.mock("@/lib/security/rateLimit", () => ({ enforceRateLimit: async () => ({ allowed: true }) }));
@@ -61,4 +62,15 @@ it("gives back a cancelled or missed interview and never limits consultations", 
   expect((await createBooking(payload)).success).toBe(true);
   mock.bookings = [held(), held()];
   expect((await createBooking({ ...payload, bookingType: "consultation", consultationType: "x" })).success).toBe(true);
+});
+
+it("refuses new initial interviews while booking is paused, but keeps consultations open", async () => {
+  mock.open = false;
+  try {
+    expect(await createBooking({ ...payload, bookingType: "initial_interview" } as any)).toMatchObject({ success: false, error: "INTERVIEWS_PAUSED" });
+    expect(mock.writes).toEqual([]);
+    expect((await createBooking({ ...payload, bookingType: "consultation" } as any)).success).toBe(true);
+  } finally {
+    mock.open = true;
+  }
 });

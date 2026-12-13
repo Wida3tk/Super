@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/serverAuth";
 import { offersSupervision } from "@/lib/admin/accountType";
+import { datesInRange } from "@/lib/scheduling/dateRange";
 
 function generateSlots(startTime: string, endTime: string) {
   const [startHour, startMinute] = startTime.split(":").map(Number);
@@ -40,17 +41,26 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ success: true });
   }
   if (body.action === "availability") {
-    const today = new Date().toISOString().slice(0, 10);
-    if (!body.date || body.date < today) return NextResponse.json({ error: "DATE_IN_PAST" }, { status: 400 });
+    const today = new Date(Date.now() + 3 * 3600000).toISOString().slice(0, 10);
+    // `fromDate`/`toDate`/`weekdays` cover a range; a bare `date` still adds a single day.
+    const all = datesInRange(body.fromDate ?? body.date, body.toDate, body.weekdays);
+    if (!all) return NextResponse.json({ error: "INVALID_DATE_RANGE" }, { status: 400 });
+    const dates = all.filter((d) => d >= today);
+    if (!dates.length) return NextResponse.json({ error: all.length ? "DATE_IN_PAST" : "NO_MATCHING_DAYS" }, { status: 400 });
     const times = generateSlots(body.startTime, body.endTime);
     if (!times.length) return NextResponse.json({ error: "INVALID_TIME_RANGE" }, { status: 400 });
-    const existing = await adminDb.collection("availability").where("supervisorId", "==", body.supervisorId).where("date", "==", body.date).get();
-    const existingTimes = new Set(existing.docs.map((doc) => doc.data().time));
+    if (times.length * dates.length > 600) return NextResponse.json({ error: "TOO_MANY_SLOTS" }, { status: 400 });
+    const existing = await adminDb.collection("availability").where("supervisorId", "==", body.supervisorId).where("date", ">=", dates[0]).get();
+    const existingTimes = new Set(existing.docs.map((doc) => `${doc.data().date} ${doc.data().time}`));
     const batch = adminDb.batch();
     let created = 0;
-    times.forEach((time) => { if (!existingTimes.has(time)) { batch.set(adminDb.collection("availability").doc(), { supervisorId: body.supervisorId, date: body.date, time, isBooked: false }); created++; } });
-    await batch.commit();
-    return NextResponse.json({ success: true, created });
+    for (const date of dates) for (const time of times) {
+      if (existingTimes.has(`${date} ${time}`)) continue;
+      batch.set(adminDb.collection("availability").doc(), { supervisorId: body.supervisorId, date, time, isBooked: false });
+      created++;
+    }
+    if (created) await batch.commit();
+    return NextResponse.json({ success: true, created, days: dates.length });
   }
   return NextResponse.json({ error: "Invalid action" }, { status: 400 });
 }

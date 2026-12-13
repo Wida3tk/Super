@@ -5,6 +5,7 @@ import { useState } from "react";
 import { arabicDate, DURATIONS, durationLabel, riyadhNow, timeLabel, type Appointment, type Slot } from "@/lib/supervisionBooking/model";
 import AppointmentList from "./AppointmentList";
 import { useSupervisionBooking } from "./useSupervisionBooking";
+import DateRangeFields, { emptyRange, type DateRange } from "@/components/scheduling/DateRangeFields";
 
 type Data = { open: boolean; appointments: Appointment[]; slots: Slot[]; trainees: { id: string; name: string }[] };
 type Msg = { ok: boolean; text: string } | null;
@@ -17,7 +18,8 @@ function Message({ m }: { m?: Msg }) {
 export default function SupervisionScheduler() {
   const { data, error, busy, run } = useSupervisionBooking<Data>("supervisor");
   const today = riyadhNow().date;
-  const [slotForm, setSlotForm] = useState({ date: "", from: "16:00", to: "19:00", duration: "1", meetLink: "" });
+  const [slotForm, setSlotForm] = useState({ from: "16:00", to: "19:00", duration: "1", meetLink: "" });
+  const [range, setRange] = useState<DateRange>(emptyRange);
   const [plan, setPlan] = useState({ traineeId: "", date: "", time: "16:00", duration: "1", meetLink: "", notes: "" });
   const [msg, setMsg] = useState<{ top?: Msg; slots?: Msg; plan?: Msg }>({});
 
@@ -33,9 +35,10 @@ export default function SupervisionScheduler() {
 
   const addSlots = async (e: React.FormEvent) => {
     e.preventDefault();
-    const r = await run({ action: "add_slots", ...slotForm, duration: Number(slotForm.duration) });
+    const r = await run({ action: "add_slots", ...slotForm, date: range.from, toDate: range.to, weekdays: range.weekdays, duration: Number(slotForm.duration) });
     if (!r.ok) return say("slots", false, r.error);
-    say("slots", true, `أُضيف ${r.created} موعد${r.skipped ? `، وتُرك ${r.skipped} لتعارضه مع موعد آخر` : ""}.`);
+    setRange(emptyRange());
+    say("slots", true, `أُضيف ${r.created} موعد في ${r.days} يوم${r.skipped ? `، وتُرك ${r.skipped} لتعارضه مع موعد آخر` : ""}.`);
   };
 
   const schedule = async (e: React.FormEvent) => {
@@ -128,7 +131,7 @@ export default function SupervisionScheduler() {
         </p>
         <form onSubmit={addSlots}>
           <div className="sb-grid">
-            <label className="sb-field">التاريخ<input type="date" required min={today} value={slotForm.date} onChange={(e) => setSlotForm({ ...slotForm, date: e.target.value })} /></label>
+            <div className="sb-range"><DateRangeFields value={range} onChange={setRange} min={today} labelClass="sb-field" /></div>
             <label className="sb-field">من<input type="time" required step={300} value={slotForm.from} onChange={(e) => setSlotForm({ ...slotForm, from: e.target.value })} /></label>
             <label className="sb-field">إلى<input type="time" required step={300} value={slotForm.to} onChange={(e) => setSlotForm({ ...slotForm, to: e.target.value })} /></label>
             <label className="sb-field">مدة كل جلسة

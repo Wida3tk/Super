@@ -2,6 +2,7 @@
 
 import { randomBytes } from "crypto";
 import { interviewAllowance, interviewsUsed } from "@/lib/onboarding/interviews";
+import { INITIAL_INTERVIEW_BOOKING_OPEN } from "@/lib/onboarding/interviewBooking";
 import { FieldValue } from "firebase-admin/firestore";
 import { headers } from "next/headers";
 import { recordOperationalFailure } from "@/lib/operations/monitoring";
@@ -39,6 +40,7 @@ const BOOKING_ERRORS = new Set([
   "INVALID_SLOT",
   "SLOT_NOT_AVAILABLE",
   "ACCOUNT_EXISTS",
+  "INTERVIEWS_PAUSED",
 ]);
 
 export async function createBooking(
@@ -67,6 +69,8 @@ export async function createBooking(
     payload.bookingType === "consultation"
       ? "consultation"
       : "initial_interview";
+  if (bookingType === "initial_interview" && !INITIAL_INTERVIEW_BOOKING_OPEN)
+    return { success: false, error: "INTERVIEWS_PAUSED" };
   const consultationType =
     bookingType === "consultation" ? payload.consultationType : undefined;
   const managementToken = randomBytes(32).toString("hex");
