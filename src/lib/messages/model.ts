@@ -82,7 +82,7 @@ export function cleanMessage(text: unknown) {
   return { text: value };
 }
 
-export const ROLE_LABEL: Record<ChatRole, string> = { admin: "الإدارة", supervisor: "المشرف", trainee: "المتدرب", candidate: "المتدرب" };
+export const ROLE_LABEL: Record<ChatRole, string> = { admin: "المرشد الأكاديمي", supervisor: "المشرف", trainee: "المتدرب", candidate: "المتدرب" };
 
 export interface ConversationSummary {
   id: string;

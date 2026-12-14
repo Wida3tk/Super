@@ -19,7 +19,7 @@ const conversations = () => adminDb.collection("conversations");
 export async function resolveActor(as: unknown): Promise<Actor | null> {
   if (as === "admin") {
     const admin = await requireAdmin();
-    return admin ? { role: "admin", id: "admin", name: "الإدارة" } : null;
+    return admin ? { role: "admin", id: "admin", name: "المرشد الأكاديمي" } : null;
   }
   if (as === "supervisor") {
     const supervisor = await getAuthenticatedSupervisor();
@@ -81,7 +81,7 @@ function titleFor(parsed: ParsedConversation, viewer: ChatRole, names: { trainee
   if (viewer === "admin") return parsed.kind === "at"
     ? { title: names.trainee || "متدرب", subtitle: "متدرب" }
     : { title: names.supervisor || "مشرف", subtitle: "مشرف" };
-  return { title: "الإدارة", subtitle: "فريق الإدارة" };
+  return { title: "المرشد الأكاديمي", subtitle: "للاستفسارات والمتابعة" };
 }
 
 function summary(id: string, data: Record<string, any> | undefined, parsed: ParsedConversation, viewer: ChatRole, access: Exclude<Access, null>, names: { trainee?: string; supervisor?: string }): ConversationSummary {
