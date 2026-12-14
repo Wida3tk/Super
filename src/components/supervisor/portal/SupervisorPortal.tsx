@@ -231,7 +231,7 @@ export default function SupervisorPortal(props: Props) {
 
         {section === "messages" && (
           <div className="sp-stack">
-            <PageHead title="المحادثات" hint="محادثاتك مع متدربيك ومع الإدارة." />
+            <PageHead title="المحادثات" hint="محادثاتك مع متدربيك ومع المرشد الأكاديمي." />
             <ChatInbox as="supervisor" initialId={props.initialChatId || null} onUnread={setUnreadMessages} />
           </div>
         )}

@@ -63,8 +63,8 @@ export default function TraineePreAssignmentPortal({ trainee, booking, locale, t
           {decision === "decline" && <Link href={`/${locale}#supervisors`} style={{color:"#0D40FC",fontWeight:800}}>اختيار مشرف آخر</Link>}
         </>}
       </section>
-      <section style={{maxWidth:720,margin:"24px auto 0"}} aria-label="محادثة الإدارة">
-        <ChatThread compact as="trainee" id={`at__${trainee.id}`} title="الإدارة" subtitle="لأي استفسار عن التسجيل أو المقابلة" />
+      <section style={{maxWidth:720,margin:"24px auto 0"}} aria-label="محادثة المرشد الأكاديمي">
+        <ChatThread compact as="trainee" id={`at__${trainee.id}`} title="المرشد الأكاديمي" subtitle="لأي استفسار عن التسجيل أو المقابلة" />
       </section>
     </main>
   );
