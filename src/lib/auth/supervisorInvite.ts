@@ -34,7 +34,7 @@ async function prepareAuth(kind: Kind, account: Account, email: string) {
   return uid;
 }
 
-async function invite(kind: Kind, account: Account, mail?: (activationLink: string) => Promise<void>) {
+async function invite(kind: Kind, account: Account, mail?: (activationLink: string) => Promise<void>, opts: { reset?: boolean } = {}) {
   const email = String(account.email || "").trim().toLowerCase();
   if (!email.includes("@")) throw new Error("MISSING_EMAIL");
   const uid = await prepareAuth(kind, account, email);
@@ -52,8 +52,8 @@ async function invite(kind: Kind, account: Account, mail?: (activationLink: stri
   await adminDb.collection(COLLECTION[kind]).doc(account.id).update({
     authUid: uid,
     ...(kind === "supervisor" ? { isActive: true } : {}),
-    accountStatus: "invited",
-    invitedAt: now.toISOString(),
+    // A password reset keeps the account's status: only the link changes.
+    ...(opts.reset ? { passwordResetSentAt: now.toISOString() } : { accountStatus: "invited", invitedAt: now.toISOString() }),
     inviteTokenHash: inviteHash(token),
     inviteExpiresAt: new Date(now.getTime() + INVITE_DAYS * 86400000).toISOString(),
     updatedAt: now.toISOString(),
@@ -65,6 +65,8 @@ export const inviteSupervisor = (supervisor: Account) => invite("supervisor", su
 export const inviteTrainee = (trainee: Account) => invite("trainee", trainee);
 /** The same activation link inside a message of the caller's choosing (paid interview requests). */
 export const inviteTraineeWith = (trainee: Account, mail: (activationLink: string) => Promise<void>) => invite("trainee", trainee, mail);
+/** A fresh password-setup link for an existing trainee account, without changing its invitation status. */
+export const resetTraineePassword = (trainee: Account, mail: (link: string) => Promise<void>) => invite("trainee", trainee, mail, { reset: true });
 
 /** Turn an invitation token into a fresh Firebase password-setup link, or null when it is unknown or expired. */
 export async function activationLink(token: string) {

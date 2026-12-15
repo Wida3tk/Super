@@ -8,6 +8,8 @@ import { normalizeIdentityEmail, normalizeIdentityPhone } from "@/lib/identity/n
 import { offersSupervision } from "@/lib/admin/accountType";
 import { INTAKE_LABEL, intakeOpen, parseIntakeInput, type Intake } from "@/lib/onboarding/intake";
 import { openIntake } from "@/lib/onboarding/intakeServer";
+import { inviteTrainee, resetTraineePassword } from "@/lib/auth/supervisorInvite";
+import { sendAgreementEmail } from "@/lib/email/emailService";
 export const dynamic = "force-dynamic";
 const emailValid = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 const clean = (value: unknown, max = 200) => typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -30,7 +32,17 @@ export async function GET(req: NextRequest) {
       adminDb.collection("bookings").where("studentEmail", "==", record.data()!.email).limit(30).get(),
       adminDb.collection("traineeRequests").where("traineeId", "==", id).limit(30).get(),
     ]);
-    return NextResponse.json({ trainee: assistantProfile(id, record.data()!),
+    const data = record.data()!;
+    let signIn = { exists: false, lastSignIn: "", created: "" };
+    try {
+      const identity = await adminAuth.getUserByEmail(String(data.email || "").trim().toLowerCase());
+      const { lastSignInTime = "", creationTime = "" } = identity.metadata;
+      // A sign-in stamped at creation is the account being made, not the trainee logging in.
+      signIn = { exists: true, lastSignIn: lastSignInTime && lastSignInTime !== creationTime ? new Date(lastSignInTime).toISOString() : "", created: creationTime ? new Date(creationTime).toISOString() : "" };
+    } catch { /* no sign-in account yet */ }
+    const account = { ...signIn, status: String(data.accountStatus || ""), invitedAt: String(data.invitedAt || ""), resetSentAt: String(data.passwordResetSentAt || ""),
+      inviteExpiresAt: String(data.inviteExpiresAt || "") };
+    return NextResponse.json({ trainee: assistantProfile(id, record.data()!), account,
       documents: documents.docs.map(d => ({ id: d.id, title: d.data().title || d.data().fileName || "مستند", status: d.data().status, canDownload: d.data().uploadedByAssistant != null })),
       requests: requests.docs.map(d => ({ id: d.id, action: d.data().action, status: d.data().status, proposal: d.data().proposal, note: d.data().note, resolution: d.data().resolution })),
       bookings: bookings.docs.map(d => ({ id: d.id, date: d.data().date || "", time: d.data().time || d.data().startTime || "", status: d.data().status || "" })),
@@ -81,11 +93,42 @@ async function intakeBoard(user: NonNullable<Awaited<ReturnType<typeof getAuthen
   }).sort((a, b) => Number(b.open) - Number(a.open) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
 }
 
+const RESEND_MINUTES = 10;
+/**
+ * Activation or password-setup email for a trainee in scope, picked individually by the assistant.
+ * The assistant never sees or sets a password: the trainee chooses it from the link.
+ */
+async function accountEmail(user: NonNullable<Awaited<ReturnType<typeof getAuthenticatedAssistant>>>, traineeId: string, kind: "invite" | "reset") {
+  const record = await adminDb.runTransaction(async tx => scopedTrainee(tx, user, traineeId));
+  const data = record.data()!;
+  const email = String(data.email || "").trim().toLowerCase();
+  if (!email.includes("@")) throw new AssistantError("MISSING_EMAIL", 400);
+  // Trainees of withdrawn supervisors receive no email.
+  if (data.currentSupervisorId) {
+    const supervisor = await adminDb.collection("supervisors").doc(String(data.currentSupervisorId)).get();
+    if (supervisor.data()?.isActive === false) throw new AssistantError("SUPERVISOR_WITHDRAWN", 409);
+  }
+  const last = String((kind === "reset" ? data.passwordResetSentAt : data.invitedAt) || "");
+  if (last && Date.now() - Date.parse(last) < RESEND_MINUTES * 60000) throw new AssistantError("SENT_RECENTLY", 429);
+  let hasAccount = true;
+  try { await adminAuth.getUserByEmail(email); } catch (error: any) { if (error.code !== "auth/user-not-found") throw error; hasAccount = false; }
+  if (kind === "reset" && !hasAccount) throw new AssistantError("NO_ACCOUNT", 409);
+  const account = { id: record.id, name: String(data.name || ""), email, currentSupervisorId: data.currentSupervisorId || null, authUid: data.authUid };
+  if (kind === "invite") await inviteTrainee(account);
+  else await resetTraineePassword(account, link => sendAgreementEmail({
+    to: email, subject: "تعيين كلمة مرور جديدة | سلوكيرا", title: `أهلًا ${account.name}`,
+    paragraphs: ["وصلنا طلب لتعيين كلمة مرور جديدة لحسابك في واجهة الإشراف الموحدة.", "اضغط الزر واختر كلمة المرور الجديدة. الرابط صالح لمدة 14 يومًا، وإن لم تطلب ذلك فتجاهل الرسالة."],
+    button: { label: "تعيين كلمة المرور", url: link },
+  }));
+  await adminDb.runTransaction(async tx => assistantAudit(tx, user, kind === "invite" ? "assistant_invite_sent" : "assistant_password_reset_sent", record.id, { email }));
+  return { message: kind === "invite" ? `أُرسل بريد التفعيل إلى ${email}.` : `أُرسل رابط تعيين كلمة المرور إلى ${email}.` };
+}
+
 export async function POST(req: NextRequest) {
   const user = await getAuthenticatedAssistant();
   if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const body = await req.json();
-  const allowed: Record<string, string[]> = { intake: ["action", "name", "email", "phone", "license", "orderRef", "supervisorScope", "supervisorIds", "interviewDone", "interviewSupervisorId", "wantsToContinue"], create: ["action", "name", "email", "phone", "license", "supervisorId"], phone: ["action", "traineeId", "phone"], request: ["action", "traineeId", "requestType", "proposal", "note"] };
+  const allowed: Record<string, string[]> = { intake: ["action", "name", "email", "phone", "license", "orderRef", "supervisorScope", "supervisorIds", "interviewDone", "interviewSupervisorId", "wantsToContinue"], create: ["action", "name", "email", "phone", "license", "supervisorId"], phone: ["action", "traineeId", "phone"], invite: ["action", "traineeId"], reset: ["action", "traineeId"], request: ["action", "traineeId", "requestType", "proposal", "note"] };
   if (!body || typeof body.action !== "string" || !Object.prototype.hasOwnProperty.call(allowed, body.action) || Object.keys(body).some(key => !allowed[body.action].includes(key))) return NextResponse.json({ error: "ACTION_NOT_ALLOWED" }, { status: 403 });
   if (!["create", "intake"].includes(body.action) && !validDocumentId(body.traineeId)) return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
   try {
@@ -133,6 +176,10 @@ export async function POST(req: NextRequest) {
         assistantAudit(tx, user, "assistant_trainee_created", ref.id, { supervisorRequested: body.supervisorId });
       });
       return NextResponse.json({ success: true, id: ref.id });
+    }
+    if (body.action === "invite" || body.action === "reset") {
+      const result = await accountEmail(user, body.traineeId, body.action);
+      return NextResponse.json({ success: true, ...result });
     }
     await adminDb.runTransaction(async tx => {
       const trainee = await scopedTrainee(tx, user, body.traineeId);

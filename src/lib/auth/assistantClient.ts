@@ -6,6 +6,8 @@ const messages: Record<string, string> = {
   ORDER_REQUIRED: "أدخل رقم طلب عصارة.", SUPERVISORS_REQUIRED: "اختر مشرفًا واحدًا على الأقل، أو «جميع المشرفين المتاحين».",
   INTERVIEW_SUPERVISOR_REQUIRED: "اختر المشرف الذي أجرى المقابلة.", ACTIVE_TRAINEE: "هذا المتدرب مفعّل ومسند لمشرف بالفعل.",
   INTAKE_EXISTS: "يوجد طلب مقابلة مفتوح لهذا المتدرب.", OFFER_EXISTS: "يوجد عرض سعر مفتوح لهذا البريد لدى المحاسب.",
+  MISSING_EMAIL: "لا يوجد بريد صالح في ملف المتدرب.", SUPERVISOR_WITHDRAWN: "مشرف هذا المتدرب منسحب؛ لا تُرسل له رسائل. راجع الإدارة.",
+  SENT_RECENTLY: "أُرسل بريد قبل دقائق؛ انتظر قليلًا قبل الإرسال مجددًا.", NO_ACCOUNT: "لا يوجد حساب دخول بعد؛ أرسل بريد التفعيل بدلًا من ذلك.",
   ACTION_NOT_ALLOWED: "هذه العملية غير متاحة للمساعد.", AUTH_UPDATE_FAILED_ACCESS_DISABLED: "تعذر تحديث تسجيل الدخول؛ أُبقي الحساب معطّلًا للأمان. حاول مجددًا.",
 };
 export async function assistantFetch(path: string, body?: Record<string, unknown> | FormData, method?: string) {
