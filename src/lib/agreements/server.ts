@@ -4,7 +4,7 @@ import crypto from "node:crypto";
 import { adminDb } from "@/lib/firebase/admin";
 import { sendAgreementEmail } from "@/lib/email/emailService";
 import { saveAgreementPdf } from "@/lib/drive/supervisionDrive";
-import { ADMIN_EMAIL, documentNumber, reminderDue, REMINDER_MAX, installmentSchedule, LICENSES, paidTotal, totals, type Installment, type LogEntry, type Offer } from "./model";
+import { ADMIN_EMAIL, AGREEMENT_ON_HOLD, agreementHeld, documentNumber, reminderDue, REMINDER_MAX, installmentSchedule, LICENSES, paidTotal, totals, type Installment, type LogEntry, type Offer } from "./model";
 import { ACCOUNTANTS } from "@/lib/auth/accountantPolicy";
 import { inviteTrainee } from "@/lib/auth/supervisorInvite";
 import { credentialRules } from "@/lib/qaba/compliance";
@@ -125,7 +125,9 @@ export async function notifyQuoteSent(o: Offer, token: string) {
     paragraphs: [
       `جهّزنا لك عرض سعر خدمة الإشراف لرخصة ${LICENSES[o.pricing.license].label}.`,
       `القسط الشهري ${t.monthly.toLocaleString("en-US")} ر.س على ${o.pricing.months} شهرًا، شاملًا الضريبة.`,
-      "اطّلع على العرض ووقّع موافقتك عليه، وبعدها تظهر لك اتفاقية الإشراف للتوقيع في نفس الصفحة.",
+      AGREEMENT_ON_HOLD
+        ? "اطّلع على العرض ووقّع موافقتك عليه، وبعدها نرسل لك اتفاقية الإشراف للتوقيع."
+        : "اطّلع على العرض ووقّع موافقتك عليه، وبعدها تظهر لك اتفاقية الإشراف للتوقيع في نفس الصفحة.",
     ],
     button: { label: "اطّلع على العرض", url: signLink(token) },
   });
@@ -139,8 +141,8 @@ export async function afterQuoteAccepted(o: Offer, token: string) {
       to: o.trainee.email,
       subject: `نسخة من عرض السعر الموقّع | ${o.quoteNo}`,
       title: "شكرًا لموافقتك على العرض",
-      paragraphs: ["نرفق لك نسخة من عرض السعر الموقّع.", "الخطوة التالية: توقيع اتفاقية الإشراف من نفس الرابط."],
-      button: { label: "وقّع الاتفاقية", url: signLink(token) },
+      paragraphs: ["نرفق لك نسخة من عرض السعر الموقّع.", AGREEMENT_ON_HOLD ? "الخطوة التالية: نرسل لك اتفاقية الإشراف للتوقيع قريبًا." : "الخطوة التالية: توقيع اتفاقية الإشراف من نفس الرابط."],
+      ...(AGREEMENT_ON_HOLD ? {} : { button: { label: "وقّع الاتفاقية", url: signLink(token) } }),
       attachments: [attach(quoteFileName(o), pdf)],
     }),
   );
@@ -149,7 +151,7 @@ export async function afterQuoteAccepted(o: Offer, token: string) {
       to: ADMIN_EMAIL,
       subject: `وافق ${o.trainee.name} على عرض السعر | ${o.quoteNo}`,
       title: "موافقة على عرض سعر",
-      paragraphs: [`${o.trainee.name} (${o.trainee.email}) وافق على عرض السعر ${o.quoteNo} مع ${o.supervisor.name}.`, "الاتفاقية الآن بانتظار توقيعه."],
+      paragraphs: [`${o.trainee.name} (${o.trainee.email}) وافق على عرض السعر ${o.quoteNo} مع ${o.supervisor.name}.`, AGREEMENT_ON_HOLD ? "إرسال الاتفاقية للمتدربين موقوف مؤقتًا؛ أرسلها له من «إعادة الإرسال» بعد استئنافه." : "الاتفاقية الآن بانتظار توقيعه."],
       button: { label: "فتح الاتفاقيات", url: adminLink() },
       attachments: [attach(quoteFileName(o), pdf)],
     }),
@@ -399,6 +401,7 @@ export async function runAgreementReminders(now = new Date()) {
   let sent = 0;
   for (const doc of snap.docs) {
     const offer = { id: doc.id, ...doc.data() } as Offer;
+    if (agreementHeld(offer.status)) continue;
     const due = reminderDue(offer, now);
     if (!due) continue;
     const { token, hash } = newToken();

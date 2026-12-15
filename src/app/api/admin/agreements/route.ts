@@ -5,6 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireFinance } from "@/lib/auth/serverAuth";
 import { adminDb } from "@/lib/firebase/admin";
 import {
+  agreementHeld,
   LICENSES, paidTotal, pricingErrors, QUOTE_VALID_DAYS, SUPERVISOR_CATALOG, supervisorHourlyRate, validEmail, validPaymentLink,
   type Installment, type Offer, type Pricing, type SupervisorTier, type TraineeLicense,
 } from "@/lib/agreements/model";
@@ -132,6 +133,7 @@ export async function POST(req: NextRequest) {
 
   // A fresh link for whoever is next; the old link stops working.
   if (body.action === "resend") {
+    if (agreementHeld(offer.status)) return NextResponse.json({ error: "HELD", message: "إرسال الاتفاقية للمتدربين موقوف مؤقتًا حتى تُعتمد الصياغة الجديدة." }, { status: 409 });
     const { token, hash } = newToken();
     const fresh = { ...offer, log: [...offer.log, logEntry("resent", actor, finance.name, meta)], updatedAt: now };
     if (offer.status === "quote_sent" || offer.status === "trainee_signing") {
