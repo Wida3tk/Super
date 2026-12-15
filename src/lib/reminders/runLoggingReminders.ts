@@ -3,6 +3,7 @@ import "server-only";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { buildRoster } from "@/lib/admin/supervisorRoster";
 import { sendLoggingReminderEmail } from "@/lib/email/emailService";
+import { leaveActive, riyadhToday } from "@/lib/trainee/leave";
 import { loggingReminders, remindersActive, REMINDERS_START, type ReminderState } from "./logging";
 
 const DAY = 86400000;
@@ -42,6 +43,8 @@ export async function runLoggingReminders(now = new Date()) {
   for (const standing of standings) {
     const trainee = trainees.find((t) => t.id === standing.traineeId);
     if (!trainee?.email) continue;
+    // No logging reminders while the trainee is on leave: they cannot log hours.
+    if (leaveActive(trainee.leave, riyadhToday(now))) continue;
     if (!signedIn.has(trainee.authUid) && !standing.lastLogged) continue;
     const start = day(trainee.lifecycleStageChangedAt);
     const anchor = standing.lastLogged || start;

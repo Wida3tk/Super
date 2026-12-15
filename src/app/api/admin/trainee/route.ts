@@ -123,6 +123,16 @@ export async function PATCH(req: NextRequest) {
 
   const ref = adminDb.collection("trainees").doc(traineeId);
 
+  if (action === "setLeave" || action === "endLeave") {
+    const { setTraineeLeave, endTraineeLeave } = await import("@/lib/trainee/leaveServer");
+    const result = action === "setLeave"
+      ? await setTraineeLeave(traineeId, { from: data.from, until: data.until, reason: data.reason })
+      : await endTraineeLeave(traineeId);
+    if ("error" in result)
+      return NextResponse.json({ error: result.error }, { status: result.error === "NOT_FOUND" ? 404 : 400 });
+    return NextResponse.json(result);
+  }
+
   if (action === "resetPassword") {
     const password = String(data.password || "");
     if (password.length < 8)

@@ -1,5 +1,6 @@
 "use client";
 
+import { addDays, arabicDay, leaveActive, leaveUpcoming, riyadhToday } from "@/lib/trainee/leave";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
@@ -191,7 +192,33 @@ export default function TraineeDirectory({ trainees, supervisors, transitions, i
   const [error, setError] = useState("");
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { const el = dialog.current; if (editor && el && !el.open) el.showModal(); else if (!editor && el?.open) el.close(); }, [editor]);
-  function open(t: any) { setEditor(t); setNextStage(directoryState(t).stage); setAssignment(""); setError(""); }
+  function open(t: any) { setEditor(t); setNextStage(directoryState(t).stage); setAssignment(""); setError(""); setLeaveFrom(""); setLeaveUntil(""); setLeaveReason(""); }
+
+  // Leave (إجازة): no hours while it runs; reminders go out the day before return.
+  const today = riyadhToday();
+  const [leaveFrom, setLeaveFrom] = useState("");
+  const [leaveUntil, setLeaveUntil] = useState("");
+  const [leaveReason, setLeaveReason] = useState("");
+  const LEAVE_ERRORS: Record<string, string> = {
+    INVALID_DATES: "اختاري تاريخ العودة.",
+    START_IN_PAST: "تاريخ البداية لا يكون قبل اليوم.",
+    RETURN_BEFORE_START: "تاريخ العودة يكون بعد بداية الإجازة.",
+    TOO_LONG: "مدة الإجازة طويلة جدًا.",
+    NO_ACTIVE_LEAVE: "لا توجد إجازة قائمة.",
+  };
+  async function saveLeave(action: "setLeave" | "endLeave") {
+    if (!editor) return;
+    const label = action === "setLeave" ? `تسجيل إجازة لـ${editor.name} حتى ${leaveUntil}؟ سيصل بريد للمتدرب ومشرفه.` : `إنهاء إجازة ${editor.name} الآن وفتح تسجيل الساعات؟`;
+    if (!confirm(label)) return;
+    setBusy(true); setError("");
+    try {
+      const response = await fetch("/api/admin/trainee", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ traineeId: editor.id, action, ...(action === "setLeave" ? { from: leaveFrom || undefined, until: leaveUntil, reason: leaveReason } : {}) }) });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) { setError(LEAVE_ERRORS[data.error] || "تعذر حفظ الإجازة. حاولي مجددًا."); return; }
+      setEditor(null); router.refresh();
+    } catch { setError("تعذر الاتصال. حدّثي الصفحة للتحقق قبل المحاولة مجددًا."); }
+    finally { setBusy(false); }
+  }
   async function save(action: "updateLifecycle" | "assign") {
     if (!editor || (action === "assign" && !assignment)) return;
     if (!confirm(action === "assign" ? `إسناد ${editor.name} وتفعيل الإشراف مباشرة؟` : `تأكيد تحديث حالة ${editor.name} دون تغيير الساعات؟`)) return;
@@ -360,6 +387,7 @@ export default function TraineeDirectory({ trainees, supervisors, transitions, i
                           <td>
                             <span className={`td-stage tone-${STAGE_TONE[e.main.key] || "blue"}`}>{e.main.label}</span>
                             {e.exception && <small className="td-exc">{e.exception.label}</small>}
+                            {leaveActive(t.leave, today) && <small className="td-leave-chip">في إجازة حتى {t.leave.until}</small>}
                             {e.stage === "post_interview" && <small>بانتظار القرار بعد المقابلة</small>}
                           </td>
                         )}
@@ -384,6 +412,7 @@ export default function TraineeDirectory({ trainees, supervisors, transitions, i
                           <td>
                             {st?.serving && st.standing && <span className="td-chip" data-tone={tone}>{st.paused ? "تأجيل معتمد" : st.standing === "near_finish" && !st.remaining ? "أكمل الساعات" : STANDINGS[st.standing].label}</span>}
                             {e.exception && !st?.paused && <span className="td-chip" data-tone="info">{e.exception.label}</span>}
+                            {leaveActive(t.leave, today) && <span className="td-chip" data-tone="info">في إجازة حتى {t.leave.until}</span>}
                             <small className={st?.standing === "inactive" && !st.paused ? "td-late" : ""}>{lastLog(st)}</small>
                           </td>
                         )}
@@ -451,6 +480,36 @@ export default function TraineeDirectory({ trainees, supervisors, transitions, i
                   </select>
                 </label>
                 <button type="button" disabled={busy || !assignment} onClick={() => void save("assign")}>إسناد وتفعيل الإشراف</button>
+              </section>
+            )}
+            {editor.currentSupervisorId && (
+              <section className="td-leave" aria-label="الإجازة">
+                <h4>الإجازة</h4>
+                {leaveActive(editor.leave, today) || leaveUpcoming(editor.leave, today) ? (
+                  <>
+                    <p className="td-leave-now">
+                      {leaveActive(editor.leave, today) ? "في إجازة" : `تبدأ ${arabicDay(editor.leave.from)}`} حتى {arabicDay(addDays(editor.leave.until, -1))}، والعودة {arabicDay(editor.leave.until)}.
+                      {editor.leave.reason ? ` السبب: ${editor.leave.reason}` : ""}
+                    </p>
+                    <button type="button" disabled={busy} onClick={() => void saveLeave("endLeave")}>{leaveActive(editor.leave, today) ? "إنهاء الإجازة الآن" : "إلغاء الإجازة"}</button>
+                  </>
+                ) : (
+                  <>
+                    <p>خلال الإجازة تتوقف إضافة الساعات. يصل للمتدرب ومشرفه بريد الآن، وتذكير قبل العودة بيوم.</p>
+                    <div className="td-leave-dates">
+                      <label>تبدأ من
+                        <input type="date" min={today} value={leaveFrom || today} disabled={busy} onChange={(e) => setLeaveFrom(e.target.value)} />
+                      </label>
+                      <label>تاريخ العودة
+                        <input type="date" min={addDays(leaveFrom || today, 1)} value={leaveUntil} disabled={busy} onChange={(e) => setLeaveUntil(e.target.value)} />
+                      </label>
+                    </div>
+                    <label>السبب (اختياري)
+                      <input type="text" maxLength={300} value={leaveReason} disabled={busy} onChange={(e) => setLeaveReason(e.target.value)} placeholder="مثل: إجازة طبية" />
+                    </label>
+                    <button type="button" className="td-primary" disabled={busy || !leaveUntil} onClick={() => void saveLeave("setLeave")}>تسجيل الإجازة</button>
+                  </>
+                )}
               </section>
             )}
             {error && <p role="alert" className="td-error">{error}</p>}

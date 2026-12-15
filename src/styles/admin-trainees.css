@@ -166,6 +166,11 @@
 .td-dialog button:disabled { opacity: 0.5; cursor: default; }
 .td-dialog section { padding-top: 14px; border-top: 1px solid var(--sk-line-2); }
 .td-error { color: #b91c1c !important; font-weight: 600; }
+.td-dialog h4 { margin: 0 0 6px; font-size: 14px; color: var(--sk-deep); }
+.td-dialog input[type="date"], .td-dialog input[type="text"] { height: 40px; padding: 0 10px; border: 1px solid var(--sk-line); border-radius: 10px; font: inherit; min-width: 0; }
+.td-leave-dates { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.td-leave-now { background: #fff8eb; color: #7a4b00 !important; border-radius: 10px; padding: 10px 12px; line-height: 1.8; }
+.td-leave-chip { display: block; color: #a16207; font-weight: 700; }
 
 /* ── Add trainee form ── */
 .tm-card { max-width: 860px; margin: 0 auto; background: var(--sk-surface); border: 1px solid var(--sk-line); border-radius: 18px; box-shadow: var(--sk-shadow); overflow: hidden; }

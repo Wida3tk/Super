@@ -13,6 +13,7 @@ import TraineeFilesWorkspace from "@/components/trainee/TraineeFilesWorkspace";
 import { evaluatePeriod, traineeRules } from "@/lib/qaba/compliance";
 import SupervisionProgress from "./SupervisionProgress";
 import TraineeWelcome from "./TraineeWelcome";
+import { addDays, arabicDay, leaveActive, leaveUpcoming, riyadhToday } from "@/lib/trainee/leave";
 import SessionAcknowledgments from "./SessionAcknowledgments";
 import { ackState } from "@/lib/supervision/sessionAcknowledgment";
 import {
@@ -75,8 +76,17 @@ export default function TraineeFieldworkDashboard({
 }) {
   const router = useRouter();
   const [activities, setActivities] = useState(initialActivities);
-  const [open, setOpen] = useState(false);
+  const [open, setOpenRaw] = useState(false);
   const [activeTab, setActiveTab] = useState<TabKey>("overview");
+  // No hours can be added or sent while the trainee is on leave.
+  const today = riyadhToday();
+  const onLeave = leaveActive(trainee.leave, today);
+  const leaveSoon = leaveUpcoming(trainee.leave, today);
+  const [leaveNudge, setLeaveNudge] = useState(0);
+  const setOpen = (value: boolean) => {
+    if (value && onLeave) { setActiveTab("overview"); setLeaveNudge((n) => n + 1); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
+    setOpenRaw(value);
+  };
   const [chatId, setChatId] = useState<string | null>(null);
   // Email links open the conversation: ?tab=messages&chat=<id>.
   useEffect(() => {
@@ -290,6 +300,7 @@ export default function TraineeFieldworkDashboard({
         BEFORE_ELIGIBLE_START:
           "لا يمكن احتساب ساعات قبل بدء المقرر أو فترة الخبرة.",
         MONTH_LOCKED: "هذا الشهر مغلق بعد اعتماد المشرف وإقرارك.",
+        ON_LEAVE: "أنت في إجازة، وإضافة الساعات متوقفة حتى موعد عودتك.",
         ACTIVITY_CATEGORY_REQUIRED: "اختر تصنيف النشاط.",
         INVALID_DURATION: "تحقق من وقت البداية والنهاية.",
         SUPERVISION_DETAILS_REQUIRED: "أكمل بيانات جلسة الإشراف.",
@@ -375,6 +386,7 @@ export default function TraineeFieldworkDashboard({
       <style>{`
       .fw-page{background:radial-gradient(circle at 8% 4%,#dff7ff 0,transparent 27%),radial-gradient(circle at 95% 8%,#eae7ff 0,transparent 25%),#f5f7fb;padding-top:0!important}
       .top-nav{height:68px;display:flex;align-items:center;justify-content:space-between}.brand-logo{display:block;width:auto;height:34px;object-fit:contain}.role-pill{font-size:11px;color:#53657d;background:#fff;border:1px solid #dfe6f0;padding:6px 11px;border-radius:99px}
+      .leave-banner{display:flex;gap:16px;align-items:center;background:#fff8eb;border:1px solid #f6d89b;border-radius:20px;padding:18px 22px;margin-bottom:16px;color:#5b3b00}.leave-banner.soon{background:#eef4ff;border-color:#c9d8ff;color:#1e3a8a}.leave-banner.nudge{animation:leaveNudge .5s ease 2}.leave-icon{font-size:30px;flex:none}.leave-banner h2{margin:0 0 4px;font-size:18px;color:inherit}.leave-banner p{margin:2px 0;font-size:13px;line-height:1.8}.leave-banner>div:nth-child(2){flex:1}.leave-banner button{flex:none;border:0;background:#001442;color:#fff;border-radius:12px;padding:10px 16px;font:inherit;font-weight:700;cursor:pointer}@keyframes leaveNudge{0%,100%{transform:none}30%{transform:translateX(-6px)}70%{transform:translateX(6px)}}@media(max-width:700px){.leave-banner{flex-direction:column;align-items:flex-start}}
       .welcome-hero{position:relative;overflow:hidden;background:linear-gradient(125deg,#001442 0%,#0935ce 62%,#0d70fc 100%);border-radius:24px;padding:32px 34px;color:#fff;display:grid;grid-template-columns:1.5fr .8fr;gap:24px;align-items:center;box-shadow:0 20px 50px #0d40fc25;margin-bottom:18px}.welcome-hero:after{content:'';position:absolute;width:310px;height:310px;border-radius:50%;background:#55d7ff18;left:-80px;top:-155px}.hero-main{position:relative;z-index:1}.eyebrow{font-size:12px;color:#73e3ff;font-weight:700;margin-bottom:7px}.welcome-hero h1{font-size:30px;margin:0 0 8px}.hero-sub{font-size:14px;color:#d5e1ff;line-height:1.8;max-width:620px}.welcome-hero .primary{background:#fff;color:#0d40fc;box-shadow:none;margin-top:18px}.welcome-hero .primary:hover{transform:translateY(-2px)}
       .quote-card{position:relative;z-index:1;background:#ffffff13;border:1px solid #ffffff24;border-radius:18px;padding:20px;backdrop-filter:blur(8px)}.quote-icon{font-size:27px;margin-bottom:8px}.quote{font-size:14px;line-height:1.8;font-weight:600}.supervisor-line{font-size:11px;color:#a9c4ff;margin-top:12px}.progress-wrap{margin-top:18px}.progress-label{display:flex;justify-content:space-between;font-size:11px;color:#c9d8ff;margin-bottom:7px}.progress-track{height:8px;background:#ffffff20;border-radius:99px;overflow:hidden}.progress-fill{height:100%;background:linear-gradient(90deg,#55d7ff,#6fffc2);border-radius:99px}
       .fw-head{display:none!important}.cards{gap:14px!important}.card,.panel{border-radius:18px!important;box-shadow:0 9px 28px #0014420b!important;background:#ffffffeb!important}.card{border-top:3px solid #dce6ff!important;transition:.2s}.card:hover{transform:translateY(-3px);box-shadow:0 14px 30px #0d40fc14!important}.card:nth-child(2){border-top-color:#7668ff!important}.card:nth-child(3){border-top-color:#43bedb!important}.card:nth-child(4){border-top-color:#10b981!important}.card:nth-child(5){border-top-color:#f59e0b!important}.panel h3{font-size:16px;margin-bottom:4px}.bar{border-radius:10px 10px 4px 4px!important}.status{font-weight:600}.motivation-strip{display:flex;align-items:center;justify-content:space-between;gap:12px;background:linear-gradient(90deg,#ecfdf5,#effaff);border:1px solid #c8f2e2;border-radius:14px;padding:13px 17px;margin-bottom:16px}.motivation-strip b{color:#047857;font-size:13px}.motivation-strip span{font-size:12px;color:#4b6472}
@@ -440,6 +452,26 @@ export default function TraineeFieldworkDashboard({
             </div>
           </section>
         )}
+        {onLeave && (
+          <section key={leaveNudge} className={`leave-banner${leaveNudge ? " nudge" : ""}`} role="status">
+            <div className="leave-icon" aria-hidden>🌴</div>
+            <div>
+              <h2>أنت في إجازة حتى {arabicDay(addDays(trainee.leave.until, -1))}</h2>
+              <p>موعد عودتك {arabicDay(trainee.leave.until)}، وسنذكّرك قبلها بيوم. إضافة الساعات متوقفة خلال الإجازة وتعود تلقائيًا يوم عودتك.</p>
+              <p>رجعت قبل الموعد؟ أبلغ المرشد الأكاديمي من المحادثات ليفتحها لك.</p>
+            </div>
+            <button type="button" onClick={() => setActiveTab("messages")}>مراسلة المرشد الأكاديمي</button>
+          </section>
+        )}
+        {leaveSoon && (
+          <section className="leave-banner soon" role="status">
+            <div className="leave-icon" aria-hidden>🗓️</div>
+            <div>
+              <h2>إجازتك تبدأ {arabicDay(trainee.leave.from)}</h2>
+              <p>تمتد حتى {arabicDay(addDays(trainee.leave.until, -1))}، وعودتك {arabicDay(trainee.leave.until)}. سجّل ساعاتك قبل بدايتها.</p>
+            </div>
+          </section>
+        )}
         <section className="welcome-hero">
           <div className="hero-main">
             <div className="eyebrow">
@@ -454,8 +486,8 @@ export default function TraineeFieldworkDashboard({
               {supervisionTargetHours} ساعة إشراف
               {pathway.credential === "QBA" && pathway.contractDateMissing && " · تاريخ العقد غير مسجّل بعد، فيُعتمد متطلب 2000 ساعة"}
             </div>
-            <button className="primary" disabled={!trainee.currentSupervisorId} style={{opacity:trainee.currentSupervisorId ? 1 : .5,cursor:trainee.currentSupervisorId ? "pointer" : "not-allowed"}} onClick={() => trainee.currentSupervisorId && setOpen(true)}>
-              ＋ إضافة ساعات جديدة
+            <button className="primary" disabled={!trainee.currentSupervisorId || onLeave} title={onLeave ? "إضافة الساعات متوقفة خلال الإجازة" : undefined} style={{opacity:trainee.currentSupervisorId && !onLeave ? 1 : .5,cursor:trainee.currentSupervisorId && !onLeave ? "pointer" : "not-allowed"}} onClick={() => trainee.currentSupervisorId && setOpen(true)}>
+              {onLeave ? "إضافة الساعات متوقفة خلال الإجازة" : "＋ إضافة ساعات جديدة"}
             </button>
             <div className="progress-wrap">
               <div className="progress-label">
