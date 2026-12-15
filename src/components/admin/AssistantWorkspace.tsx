@@ -3,6 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { assistantFetch } from "@/lib/auth/assistantClient";
 import SupervisorHoursUpdate from "./SupervisorHoursUpdate";
 import LogoutButton from "@/components/LogoutButton";
+import AssistantIntake from "./AssistantIntake";
+import { ChatInbox } from "@/components/messages/Chat";
 const requestNames: Record<string, string> = { assign_supervisor: "تغيير أو إسناد المشرف", change_status: "تغيير حالة المتدرب", update_identity: "تعديل الاسم أو البريد", follow_up: "متابعة طلب أو مستند ناقص" };
 export default function AssistantWorkspace({ name }: { name: string }) {
   const [trainees, setTrainees] = useState<any[]>([]), [supervisors, setSupervisors] = useState<any[]>([]), [detail, setDetail] = useState<any>(null);
@@ -40,8 +42,11 @@ export default function AssistantWorkspace({ name }: { name: string }) {
   }
   return <main className="assistant-console">
     <header><h1>المتابعة الإدارية</h1><p>{name} — وصول محدود حسب النطاق المعتمد</p><LogoutButton /></header>
-    <p className="assistant-note">يمكن متابعة الملفات والمواعيد، إضافة متدرب، تحديث الهاتف ورفع المستندات. لا يمكن اعتماد الساعات أو تعديلها أو حذفها، أو تغيير كلمات مرور المتدربين. تغييرات الهوية والإسناد والحالة تُرفع للإدارة.</p>
+    <p className="assistant-note">يمكن فتح طلبات المقابلات الأولية ومتابعتها، والرد على محادثات المتدربين باسم المرشد الأكاديمي، ومتابعة الملفات والمواعيد، إضافة متدرب، تحديث الهاتف ورفع المستندات. لا يمكن اعتماد الساعات أو تعديلها أو حذفها، أو تغيير كلمات مرور المتدربين. تغييرات الهوية والإسناد والحالة تُرفع للإدارة.</p>
     {message && <p role="status" className="assistant-status">{message}</p>}
+    <AssistantIntake supervisors={supervisors} onChanged={() => void load().catch(() => undefined)} />
+    <section className="assistant-chat" aria-labelledby="assistant-chat"><h2 id="assistant-chat">محادثات المتدربين</h2>
+      <ChatInbox as="assistant" emptyHint="لا محادثات من متدربين ضمن نطاقك بعد." /></section>
     <section><h2>المتدربون</h2><div className="assistant-row"><label>البحث في القائمة المحمّلة<input value={search} onChange={event => setSearch(event.target.value)} placeholder="الاسم أو البريد أو الهاتف" /></label><button disabled={busy} onClick={() => void run(() => load())}>تحديث القائمة</button></div>
       <div className="assistant-scroll"><table><thead><tr><th>الاسم</th><th>البريد</th><th>الهاتف</th><th>الملف</th></tr></thead><tbody>{trainees.filter(t => `${t.name} ${t.email} ${t.phone}`.toLowerCase().includes(search.toLowerCase())).map(t => <tr key={t.id}><td>{t.name}</td><td>{t.email}</td><td dir="ltr">{t.phone}</td><td><button disabled={busy} onClick={() => void open(t.id)}>متابعة الملف</button></td></tr>)}</tbody></table></div>
       {(cursor?.after || cursor?.createdAfter) && <button disabled={busy} onClick={() => void run(() => load(true))}>تحميل المزيد</button>}

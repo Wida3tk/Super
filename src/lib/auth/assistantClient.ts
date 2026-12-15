@@ -3,6 +3,9 @@ const messages: Record<string, string> = {
   UNAUTHORIZED: "انتهت الجلسة أو عُطّل الوصول. سجّل الدخول مجددًا.", FORBIDDEN: "هذا الإجراء أو الملف خارج صلاحيتك.", ACCESS_DISABLED: "عُطّل الوصول أو تغيّر نطاقه.",
   EMAIL_EXISTS: "البريد مستخدم مسبقًا. استخدم بريدًا وظيفيًا مستقلًا.", PHONE_EXISTS: "الرقم مستخدم في ملف آخر.", INVALID_DATA: "تحقق من الحقول والنطاق المحدد.",
   INVALID_SCOPE: "اختيار المشرفين غير صالح أو يتضمن حسابًا غير نشط.", INVALID_FILE: "اختر ملف PDF أو صورة أو Word بحجم لا يتجاوز 10MB وعنوانًا واضحًا.",
+  ORDER_REQUIRED: "أدخل رقم طلب عصارة.", SUPERVISORS_REQUIRED: "اختر مشرفًا واحدًا على الأقل، أو «جميع المشرفين المتاحين».",
+  INTERVIEW_SUPERVISOR_REQUIRED: "اختر المشرف الذي أجرى المقابلة.", ACTIVE_TRAINEE: "هذا المتدرب مفعّل ومسند لمشرف بالفعل.",
+  INTAKE_EXISTS: "يوجد طلب مقابلة مفتوح لهذا المتدرب.", OFFER_EXISTS: "يوجد عرض سعر مفتوح لهذا البريد لدى المحاسب.",
   ACTION_NOT_ALLOWED: "هذه العملية غير متاحة للمساعد.", AUTH_UPDATE_FAILED_ACCESS_DISABLED: "تعذر تحديث تسجيل الدخول؛ أُبقي الحساب معطّلًا للأمان. حاول مجددًا.",
 };
 export async function assistantFetch(path: string, body?: Record<string, unknown> | FormData, method?: string) {

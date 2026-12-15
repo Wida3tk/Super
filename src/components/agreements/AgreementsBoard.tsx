@@ -9,6 +9,7 @@ import "@/styles/agreements.css";
 
 type SupervisorOption = { id: string; name: string; email: string; credential: string; licenseNo: string; tier: SupervisorTier; inCatalog: boolean };
 type Plan = { totalAmount: number; paidAmount: number; installments: Installment[]; traineeId: string | null };
+type QuoteRequest = { id: string; name: string; email: string; phone: string; license: string; supervisorId: string; supervisorName: string; orderRef: string; createdByName: string; createdAt: string };
 type Row = Omit<Offer, "quoteSignature" | "traineeSignature" | "supervisorSignature" | "traineeTokenHash" | "supervisorTokenHash">;
 
 const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -35,6 +36,8 @@ export default function AgreementsBoard() {
   const [busy, setBusy] = useState("");
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [preview, setPreview] = useState("");
+  const [requests, setRequests] = useState<QuoteRequest[]>([]);
+  const [requestId, setRequestId] = useState("");
 
   const load = useCallback(async () => {
     const res = await fetch("/api/admin/agreements", { cache: "no-store" });
@@ -43,6 +46,7 @@ export default function AgreementsBoard() {
     setOffers(data.offers);
     setSupervisors(data.supervisors);
     setPlans(data.plans || {});
+    setRequests(data.quoteRequests || []);
     setIsAdmin(!!data.isAdmin);
     setToday(data.today || "");
   }, []);
@@ -81,7 +85,24 @@ export default function AgreementsBoard() {
     return true;
   };
   const create = async () => {
-    if (await post({ action: "create", ...form }, "create", `أُرسل عرض السعر إلى ${form.traineeEmail}.`)) { setForm(EMPTY); setShowForm(false); setPreview(""); }
+    if (await post({ action: "create", ...form, ...(requestId ? { quoteRequestId: requestId } : {}) }, "create", `أُرسل عرض السعر إلى ${form.traineeEmail}.`)) { setForm(EMPTY); setShowForm(false); setPreview(""); setRequestId(""); }
+  };
+  /** Fills the new-quote form from a request raised after the trainee chose to continue. */
+  const prepare = (r: QuoteRequest) => {
+    const license = (r.license in LICENSES ? r.license : "QBA") as TraineeLicense;
+    const s = supervisors.find((x) => x.id === r.supervisorId);
+    const next = {
+      ...EMPTY, traineeName: r.name, traineeEmail: r.email, traineePhone: r.phone, license,
+      hours: LICENSES[license].supervisionHours, months: LICENSES[license].months,
+      supervisorId: s ? s.id : "", credential: s?.credential || "", licenseNo: s?.licenseNo || "", tier: s?.tier || ("beginner" as SupervisorTier),
+    };
+    const rate = suggestedClientRate(next.license, supervisorHourlyRate(next.credential, next.tier));
+    setForm({ ...next, clientRate: rate ?? 0 });
+    setRequestId(r.id);
+    setPreview("");
+    setShowForm(true);
+    if (!s) setMsg({ ok: false, text: "المشرف المطلوب غير متاح في القائمة؛ اختر المشرف يدويًا." });
+    requestAnimationFrame(() => document.getElementById("ag-new")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
   /** The quote exactly as the trainee will see it, before anything is saved or sent. */
   const openPreview = async () => {
@@ -105,9 +126,34 @@ export default function AgreementsBoard() {
           <h2>عروض الأسعار واتفاقيات الإشراف</h2>
           <p>للمتدربين الجدد فقط: عرض السعر، ثم توقيع المتدرب، ثم المشرف، ثم رابط السداد. تأكيد السداد يعتمد الاتفاقية بالختم، ويفتح حساب المتدرب ويرسل له دعوة التفعيل، ويبدأ جدول الأقساط. تُحفظ كل نسخة في Google Drive وتصل لبريد الأطراف و{" "}info@sulukera.com.</p>
         </div>
-        <button type="button" className="ag-btn is-primary" onClick={() => { setShowForm((v) => !v); if (!showForm) pickLicense(form.license); }}>{showForm ? "إغلاق" : "عرض سعر جديد"}</button>
+        <button type="button" className="ag-btn is-primary" onClick={() => { setShowForm((v) => !v); setRequestId(""); if (!showForm) pickLicense(form.license); }}>{showForm ? "إغلاق" : "عرض سعر جديد"}</button>
       </div>
       {msg && <p className={`ag-note ${msg.ok ? "is-ok" : "is-bad"}`} role="status">{msg.text}</p>}
+
+      {requests.length > 0 && (
+        <section className="ag-card ag-requests" aria-labelledby="ag-req">
+          <h3 id="ag-req">طلبات بانتظار عرض السعر <span>{requests.length}</span></h3>
+          <p className="ag-sub">متدربون أنهوا المقابلة الأولية ورغبوا بالاستمرار. «إعداد العرض» يعبّئ النموذج، وتبقى مراجعة السعر قبل الإرسال.</p>
+          <ul>
+            {requests.map((r) => (
+              <li key={r.id} className={requestId === r.id ? "is-current" : ""}>
+                <div>
+                  <strong>{r.name}</strong>
+                  <span>{r.license} · المشرف: {r.supervisorName || "غير محدد"}{r.orderRef ? ` · طلب عصارة ${r.orderRef}` : ""}</span>
+                  <small>{when(r.createdAt)}{r.createdByName ? ` · فتحه ${r.createdByName}` : ""}</small>
+                </div>
+                <div className="ag-req-actions">
+                  <button type="button" className="ag-btn is-primary" onClick={() => prepare(r)}>إعداد العرض</button>
+                  <button type="button" className="ag-btn" disabled={busy === `close-${r.id}`} onClick={() => {
+                    const reason = window.prompt("سبب إغلاق الطلب دون عرض سعر:");
+                    if (reason !== null) void post({ action: "close_request", id: r.id, reason }, `close-${r.id}`, "أُغلق الطلب.");
+                  }}>إغلاق</button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {showForm && (
         <section className="ag-card" aria-labelledby="ag-new">

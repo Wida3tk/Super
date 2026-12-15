@@ -2,6 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { MESSAGE_MAX, ROLE_LABEL, type ChatMessage, type ChatRole, type ConversationSummary } from "@/lib/messages/model";
+
+/** The administrative assistant writes in the academic advisor's threads, as the advisor. */
+type ChatViewer = ChatRole | "assistant";
+const viewerRole = (as: ChatViewer): ChatRole => (as === "assistant" ? "admin" : as);
 import "@/styles/chat.css";
 
 const THREAD_POLL = 15000;
@@ -47,7 +51,7 @@ function useVisible() {
 
 /** One conversation: messages, polling while visible, and the composer. */
 export function ChatThread({ as, id, title, subtitle, onRead, onBack, compact }: {
-  as: ChatRole;
+  as: ChatViewer;
   id: string;
   title?: string;
   subtitle?: string;
@@ -129,7 +133,8 @@ export function ChatThread({ as, id, title, subtitle, onRead, onBack, compact }:
 
   const readOnly = conversation?.access === "read";
   const heading = title || conversation?.title || "المحادثة";
-  const showNames = as === "admin" || conversation?.kind !== "st";
+  const role = viewerRole(as);
+  const showNames = role === "admin" || conversation?.kind !== "st";
 
   return (
     <section className={`chat-thread${compact ? " is-compact" : ""}`} aria-label={`محادثة ${heading}`}>
@@ -151,7 +156,7 @@ export function ChatThread({ as, id, title, subtitle, onRead, onBack, compact }:
         {messages === null ? <p className="chat-empty">جارٍ التحميل…</p>
           : !messages.length ? <p className="chat-empty">{readOnly ? "لا رسائل في هذه المحادثة بعد." : "لا رسائل بعد. اكتب أول رسالة."}</p>
             : messages.map((message, index) => {
-              const mine = message.senderRole === as;
+              const mine = message.senderRole === role;
               const newDay = index === 0 || dayKey(messages[index - 1].createdAt) !== dayKey(message.createdAt);
               const sameSender = index > 0 && !newDay && messages[index - 1].senderRole === message.senderRole;
               return (
@@ -163,6 +168,7 @@ export function ChatThread({ as, id, title, subtitle, onRead, onBack, compact }:
                         <span className="chat-sender">{message.senderRole === "admin" ? ROLE_LABEL.admin : message.senderName}</span>
                       )}
                       <p>{message.text}</p>
+                      {message.authorName && <small className="chat-author">{message.authorName}</small>}
                       <time dateTime={message.createdAt}>{time(message.createdAt)}</time>
                     </div>
                   </div>
@@ -198,7 +204,7 @@ export type ChatPerson = { id: string; name: string; kind: "at" | "as"; detail?:
 
 /** Conversation list plus the open thread; on phones one at a time. */
 export function ChatInbox({ as, people, initialId, onUnread, emptyHint }: {
-  as: ChatRole;
+  as: ChatViewer;
   /** Admin only: who a new conversation can be started with. */
   people?: ChatPerson[];
   initialId?: string | null;
@@ -280,7 +286,7 @@ export function ChatInbox({ as, people, initialId, onUnread, emptyHint }: {
                       <span className="chat-list-text">
                         <span className="chat-list-top"><b>{item.title}</b><small>{ago(item.lastMessage?.at)}</small></span>
                         <span className="chat-list-bottom">
-                          <span>{item.lastMessage ? `${item.lastMessage.senderRole === as ? "أنت: " : ""}${item.lastMessage.text}` : item.subtitle}</span>
+                          <span>{item.lastMessage ? `${item.lastMessage.senderRole === viewerRole(as) ? "أنت: " : ""}${item.lastMessage.text}` : item.subtitle}</span>
                           {item.unread > 0 && <em aria-label={`${item.unread} غير مقروءة`}>{item.unread}</em>}
                         </span>
                       </span>
@@ -322,7 +328,7 @@ export function ChatInbox({ as, people, initialId, onUnread, emptyHint }: {
 }
 
 /** Polls the viewer's unread total, for a badge in the portal navigation. */
-export function useUnreadMessages(as: ChatRole, enabled = true) {
+export function useUnreadMessages(as: ChatViewer, enabled = true) {
   const [count, setCount] = useState(0);
   const visible = useVisible();
   useEffect(() => {

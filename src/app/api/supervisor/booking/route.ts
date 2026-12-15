@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { adminDb } from '@/lib/firebase/admin';
 import { getAuthenticatedSupervisor } from '@/lib/auth/serverAuth';
 import { getInterviewSeatDelta } from '@/lib/validation/booking';
+import { onIntakeInterviewCompleted } from '@/lib/onboarding/intakeServer';
 
 export async function PATCH(req: NextRequest) {
   const supervisor = await getAuthenticatedSupervisor();
@@ -20,6 +21,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
   }
 
+  let completedNow = false;
   try {
     await adminDb.runTransaction(async (transaction) => {
       const ref = adminDb.collection('bookings').doc(bookingId);
@@ -32,6 +34,7 @@ export async function PATCH(req: NextRequest) {
       if (current.data()?.supervisorId !== supervisor.id) throw new Error('FORBIDDEN');
 
       const previousStatus = current.data()?.meetingStatus || 'pending';
+      completedNow = meetingStatus === 'completed' && previousStatus !== 'completed';
       const seatDelta = getInterviewSeatDelta(
         previousStatus,
         meetingStatus,
@@ -59,5 +62,7 @@ export async function PATCH(req: NextRequest) {
     throw error;
   }
 
+  if (completedNow)
+    await onIntakeInterviewCompleted(booking).catch((error) => console.error('[intake] interview completed:', error));
   return NextResponse.json({ success: true });
 }

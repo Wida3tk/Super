@@ -3,6 +3,7 @@
 import { randomBytes } from "crypto";
 import { interviewAllowance, interviewsUsed } from "@/lib/onboarding/interviews";
 import { INITIAL_INTERVIEW_BOOKING_OPEN } from "@/lib/onboarding/interviewBooking";
+import { intakeBookingAllowed, markIntakeBooked } from "@/lib/onboarding/intakeServer";
 import { FieldValue } from "firebase-admin/firestore";
 import { headers } from "next/headers";
 import { recordOperationalFailure } from "@/lib/operations/monitoring";
@@ -69,7 +70,11 @@ export async function createBooking(
     payload.bookingType === "consultation"
       ? "consultation"
       : "initial_interview";
-  if (bookingType === "initial_interview" && !INITIAL_INTERVIEW_BOOKING_OPEN)
+  // Public interview booking is paused; a paid request opened by the assistant may still book its allowed supervisors.
+  const intakeBooking =
+    bookingType === "initial_interview" && !INITIAL_INTERVIEW_BOOKING_OPEN &&
+    await intakeBookingAllowed(normalizedEmail, payload.supervisorId);
+  if (bookingType === "initial_interview" && !INITIAL_INTERVIEW_BOOKING_OPEN && !intakeBooking)
     return { success: false, error: "INTERVIEWS_PAUSED" };
   const consultationType =
     bookingType === "consultation" ? payload.consultationType : undefined;
@@ -202,6 +207,9 @@ export async function createBooking(
 
       return supervisorData;
     });
+
+    if (intakeBooking)
+      await markIntakeBooked(normalizedEmail, bookingRef.id, payload.supervisorId).catch((error) => console.error("[intake] booked:", error));
 
     let meetLink = "";
     try {

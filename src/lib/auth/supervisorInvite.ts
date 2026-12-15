@@ -34,14 +34,15 @@ async function prepareAuth(kind: Kind, account: Account, email: string) {
   return uid;
 }
 
-async function invite(kind: Kind, account: Account) {
+async function invite(kind: Kind, account: Account, mail?: (activationLink: string) => Promise<void>) {
   const email = String(account.email || "").trim().toLowerCase();
   if (!email.includes("@")) throw new Error("MISSING_EMAIL");
   const uid = await prepareAuth(kind, account, email);
   const token = randomBytes(32).toString("base64url");
   const now = new Date();
   const activationLink = `${appUrl()}/api/auth/activate?t=${token}`;
-  if (kind === "supervisor") {
+  if (mail) await mail(activationLink);
+  else if (kind === "supervisor") {
     const traineeCount = (await adminDb.collection("trainees").where("currentSupervisorId", "==", account.id).where("status", "==", "active").count().get()).data().count;
     await sendSupervisorInvitationEmail({ name: String(account.name || ""), email, activationLink, guideLink: `${appUrl()}/ar/supervisor-guide`, traineeCount });
   } else {
@@ -62,6 +63,8 @@ async function invite(kind: Kind, account: Account) {
 
 export const inviteSupervisor = (supervisor: Account) => invite("supervisor", supervisor);
 export const inviteTrainee = (trainee: Account) => invite("trainee", trainee);
+/** The same activation link inside a message of the caller's choosing (paid interview requests). */
+export const inviteTraineeWith = (trainee: Account, mail: (activationLink: string) => Promise<void>) => invite("trainee", trainee, mail);
 
 /** Turn an invitation token into a fresh Firebase password-setup link, or null when it is unknown or expired. */
 export async function activationLink(token: string) {

@@ -14,6 +14,8 @@ import {
   provisionTrainee, remindTraineeToSign, retryDrive, riyadhDay, yearInRiyadh,
 } from "@/lib/agreements/server";
 import { quoteHtml } from "@/lib/agreements/templates";
+import { QUOTE_REQUESTS } from "@/lib/onboarding/intake";
+import { linkQuoteRequest } from "@/lib/onboarding/intakeServer";
 import { loadAssets } from "@/lib/agreements/pdf";
 
 const clean = (v: unknown, max = 200) => String(v ?? "").trim().slice(0, max);
@@ -29,10 +31,17 @@ function summary(o: Offer) {
 export async function GET() {
   const finance = await requireFinance();
   if (!finance) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
-  const [offers, supervisors] = await Promise.all([
+  const [offers, supervisors, requests] = await Promise.all([
     offersCol().get(),
     adminDb.collection("supervisors").select("name", "email", "isActive", "isDemo", "accountType", "credential", "credentialType", "credentialNumber").get(),
+    adminDb.collection(QUOTE_REQUESTS).where("status", "==", "pending").limit(100).get(),
   ]);
+  const quoteRequests = requests.docs.map((d) => {
+    const r = d.data();
+    return { id: d.id, name: String(r.name || ""), email: String(r.email || ""), phone: String(r.phone || ""), license: String(r.license || ""),
+      supervisorId: String(r.supervisorId || ""), supervisorName: String(r.supervisorName || ""), orderRef: String(r.orderRef || ""),
+      createdByName: String(r.createdByName || ""), createdAt: String(r.createdAt || "") };
+  }).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
   const options = supervisors.docs
     .map((d) => ({ id: d.id, ...d.data() }) as Record<string, any>)
     .filter((s) => s.isActive !== false && !s.isDemo && s.accountType !== "admin" && s.email)
@@ -53,7 +62,7 @@ export async function GET() {
   const planIds = [...new Set(list.map((o) => o.planId).filter(Boolean) as string[])];
   const planDocs = planIds.length ? await adminDb.getAll(...planIds.map((id) => plansCol().doc(id))) : [];
   const plans = Object.fromEntries(planDocs.filter((d) => d.exists).map((d) => [d.id, d.data()]));
-  return NextResponse.json({ offers: list, supervisors: options, licenses: LICENSES, plans, isAdmin: finance.isAdmin, today: riyadhDay() });
+  return NextResponse.json({ offers: list, supervisors: options, licenses: LICENSES, plans, quoteRequests, isAdmin: finance.isAdmin, today: riyadhDay() });
 }
 
 export async function POST(req: NextRequest) {
@@ -89,6 +98,9 @@ export async function POST(req: NextRequest) {
     const { id: _id, ...data } = offer;
     void _id;
     await ref.set(data);
+    const requestId = clean(body.quoteRequestId, 100);
+    if (requestId && !requestId.includes("/"))
+      await linkQuoteRequest(requestId, ref.id, actor).catch((e) => console.error("[agreements] quote request link:", e));
     try {
       await notifyQuoteSent(offer, token);
     } catch (e) {
@@ -96,6 +108,15 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ success: true, id: ref.id, warning: "انحفظ العرض لكن تعذّر إرسال الإيميل. استخدم «إعادة الإرسال»." });
     }
     return NextResponse.json({ success: true, id: ref.id });
+  }
+
+  // A request that will not be quoted (duplicate, or handled outside the platform).
+  if (body.action === "close_request") {
+    const requestRef = adminDb.collection(QUOTE_REQUESTS).doc(clean(body.id, 100) || "-");
+    const request = await requestRef.get();
+    if (!request.exists || request.data()?.status !== "pending") return NextResponse.json({ error: "NOT_FOUND", message: "الطلب غير موجود أو أُغلق." }, { status: 404 });
+    await requestRef.update({ status: "cancelled", closedBy: actor, closedReason: clean(body.reason, 300), updatedAt: now });
+    return NextResponse.json({ success: true, message: "أُغلق الطلب." });
   }
 
   const ref = offersCol().doc(clean(body.id, 100));

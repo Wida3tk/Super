@@ -227,7 +227,8 @@ export async function notifyInstallmentLink(o: Offer, item: Installment, url: st
 /**
  * Opens the new trainee's account once the first payment is confirmed: the trainee record with the
  * licence's hour targets, the supervisor assignment, the instalment plan and the activation email.
- * Never touches an existing trainee: those are linked, not changed, and get no email.
+ * A trainee still in the joining pipeline is activated on the same record; a trainee already in
+ * service is linked, not changed, and gets no email.
  */
 export async function provisionTrainee(o: Offer, opts: { paidDay: string; paidCount: number; reference: string }) {
   const now = new Date().toISOString();
@@ -247,6 +248,10 @@ export async function provisionTrainee(o: Offer, opts: { paidDay: string; paidCo
   }
 
   const existing = await adminDb.collection("trainees").where("email", "==", email).limit(1).get();
+  const prior = existing.docs[0]?.data();
+  // Still in the joining pipeline (no supervisor, not in service): open the service on the same record.
+  if (prior && prior.status !== "active" && !prior.currentSupervisorId && prior.lifecycleStage !== "active_service")
+    return activateOnboardingTrainee(o, existing.docs[0], opts, plan, result);
   if (!existing.empty) {
     result.traineeId = existing.docs[0].id;
     const ownPlan = await plansCol().doc(result.traineeId).get();
@@ -297,6 +302,51 @@ export async function provisionTrainee(o: Offer, opts: { paidDay: string; paidCo
   } catch (e) {
     console.error("[agreements] trainee invite:", e);
     result.note = "فُتح الحساب لكن تعذّر إرسال دعوة التفعيل؛ أرسلها من صفحة المتدرب.";
+  }
+  return result;
+}
+
+async function activateOnboardingTrainee(
+  o: Offer, doc: FirebaseFirestore.QueryDocumentSnapshot, opts: { paidDay: string },
+  plan: (traineeId: string | null) => Record<string, unknown>, result: { traineeId: string; planId: string; invited: boolean; note: string },
+) {
+  const now = new Date().toISOString();
+  const data = doc.data();
+  const contractDay = riyadhDay(o.traineeSignedAt || now);
+  const rules = credentialRules(o.pricing.license, contractDay);
+  const batch = adminDb.batch();
+  batch.update(doc.ref, {
+    name: data.name || o.trainee.name, phone: data.phone || o.trainee.phone, license: rules.credential,
+    requiredHours: rules.total, fieldworkTargetHours: rules.total, supervisionTargetHours: rules.supervisionTarget,
+    status: "active", lifecycleStage: "active_service", lifecycleStageChangedAt: now, onboardingStage: null,
+    serviceAccessEnabled: true, assignmentStatus: "active", currentSupervisorId: o.supervisor.id,
+    contractSignedAt: contractDay, fieldworkStartDate: data.fieldworkStartDate || opts.paidDay, courseworkStartDate: data.courseworkStartDate || opts.paidDay,
+    contractTerms: { source: `اتفاقية ${o.agreementNo} الموقّعة عبر المنصة`, offerId: o.id },
+    ...(data.intake ? { "intake.status": "activated", "intake.offerId": o.id, "intake.updatedAt": now } : {}),
+    updatedAt: now,
+  });
+  batch.set(adminDb.collection("assignments").doc(), {
+    traineeId: doc.id, supervisorId: o.supervisor.id, startDate: opts.paidDay, notes: `اتفاقية ${o.agreementNo}`,
+    createdAt: now, createdBy: "agreement", status: "active",
+  });
+  batch.set(adminDb.collection("traineeLifecycleTransitions").doc(), {
+    traineeId: doc.id, fromStage: data.lifecycleStage || null, toStage: "active_service", reason: `سداد واعتماد الاتفاقية ${o.agreementNo}`,
+    changedAt: now, changedMonth: now.slice(0, 7), changedBy: "agreement",
+  });
+  const ownPlan = await plansCol().doc(doc.id).get();
+  result.planId = ownPlan.exists ? `offer_${o.id}` : doc.id;
+  batch.set(plansCol().doc(result.planId), plan(doc.id));
+  batch.set(adminDb.collection("activityLog").doc(), {
+    type: "trainee_activated", traineeId: doc.id, message: `فُعّلت خدمة الإشراف بعد سداد الاتفاقية: ${o.trainee.name}`, createdAt: now,
+  });
+  await batch.commit();
+  result.traineeId = doc.id;
+  try {
+    await inviteTrainee({ id: doc.id, name: data.name || o.trainee.name, email: String(data.email), currentSupervisorId: o.supervisor.id, authUid: data.authUid });
+    result.invited = true;
+  } catch (e) {
+    console.error("[agreements] trainee invite:", e);
+    result.note = "فُعّلت الخدمة لكن تعذّر إرسال دعوة التفعيل؛ أرسلها من صفحة المتدرب.";
   }
   return result;
 }
