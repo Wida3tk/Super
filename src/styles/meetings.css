@@ -1,0 +1,53 @@
+.mt{display:grid;gap:14px;color:#001442}
+.mt-empty,.mt-muted{color:#64748b;font-size:14px;margin:4px 0}
+.mt-card{background:#fff;border:1px solid #e3e8f2;border-radius:16px;padding:16px 18px}
+.mt-card h3{margin:0 0 10px;font-size:16px;display:flex;gap:8px;align-items:center}
+.mt-count{background:#eef2ff;color:#0d40fc;border-radius:999px;font-size:12px;padding:1px 9px}
+.mt-next{display:flex;gap:16px;align-items:center;flex-wrap:wrap;background:linear-gradient(120deg,#001442,#0d40fc);color:#fff;border-radius:18px;padding:18px 20px}
+.mt-next .mt-date{background:#fff;color:#001442}
+.mt-next-body{flex:1;min-width:200px}
+.mt-next-body small{color:#c7d4ff;font-weight:700}
+.mt-next h2{margin:2px 0 4px;font-size:20px}
+.mt-next p{margin:0;color:#e4ebff}
+.mt-next .mt-hint{font-size:13px;color:#c7d4ff;margin-top:6px}
+.mt-join{background:#fff;color:#0d40fc;font-weight:800;border-radius:12px;padding:11px 18px;text-decoration:none;white-space:nowrap}
+.mt-join.is-live{background:#22c55e;color:#fff}
+.mt-join.is-off{opacity:.7}
+.mt-date{width:58px;flex:none;border-radius:14px;background:#fff4e0;color:#b45309;display:grid;place-items:center;padding:6px 0;line-height:1.1}
+.mt-date b{font-size:22px}.mt-date span{font-size:11px;font-weight:700}
+.mt-date.is-small{width:48px}.mt-date.is-small b{font-size:18px}
+.mt-date.is-past{background:#f1f5f9;color:#64748b}
+.mt-list{list-style:none;margin:0;padding:0;display:grid;gap:8px}
+.mt-list li{display:flex;gap:12px;align-items:center;flex-wrap:wrap;border:1px solid #edf1f7;border-radius:12px;padding:10px 12px}
+.mt-list li>div:not(.mt-date){flex:1;min-width:180px;display:grid;gap:2px}
+.mt-list small{color:#64748b;font-size:13px}
+.mt-badge{font-size:22px}
+.mt-dl{color:#0d40fc;font-weight:700;text-decoration:none;border:1px solid #c7d4ff;border-radius:10px;padding:7px 12px}
+.mt-state{font-size:12px;border-radius:999px;padding:3px 10px;background:#f1f5f9;color:#475569}
+.mt-state.is-yes{background:#ecfdf5;color:#047857}
+.mt-head{display:flex;gap:12px;justify-content:space-between;align-items:center;flex-wrap:wrap}
+.mt-head p{margin:0;color:#55627a;font-size:14px;max-width:760px;line-height:1.8}
+.mt button{font:inherit;border:1px solid #d5deea;background:#fff;color:#001442;border-radius:10px;padding:8px 13px;cursor:pointer}
+.mt button.is-primary{background:#0d40fc;border-color:#0d40fc;color:#fff;font-weight:700}
+.mt button.is-danger{color:#b42318;border-color:#f3c7c2}
+.mt button:disabled{opacity:.5;cursor:default}
+.mt-note{margin:0;padding:10px 12px;border-radius:10px;font-size:14px}
+.mt-note.is-ok{background:#ecfdf5;color:#065f46}.mt-note.is-bad{background:#fef3f2;color:#b42318}
+.mt-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;align-items:end}
+.mt-form h3,.mt-form .mt-muted,.mt-form .mt-actions{grid-column:1/-1}
+.mt-form label{display:grid;gap:5px;font-size:13px}
+.mt input{font:inherit;border:1px solid #cbd5e1;border-radius:9px;padding:9px 10px;max-width:100%;box-sizing:border-box}
+.mt-admin-row{align-items:flex-start!important}
+.mt-admin-main{flex:1;min-width:200px;display:grid;gap:3px}
+.mt-chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:4px}
+.mt-chip{font-size:12px;border-radius:999px;padding:2px 9px;background:#f1f5f9;color:#475569;text-decoration:none}
+.mt-chip.is-ok{background:#ecfdf5;color:#047857}.mt-chip.is-bad{background:#fef3f2;color:#b42318}
+.mt-actions{display:flex;gap:6px;flex-wrap:wrap}
+.mt-attend{flex-basis:100%;border-top:1px dashed #e3e8f2;padding-top:10px;display:grid;gap:10px}
+.mt-attend-head{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.mt-attend-head input{flex:1;min-width:160px}
+.mt-attend-head span{font-weight:700;color:#0d40fc}
+.mt-attend-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(190px,1fr));gap:6px}
+.mt-attend-grid label{display:flex;gap:8px;align-items:center;border:1px solid #e3e8f2;border-radius:10px;padding:8px 10px;cursor:pointer;font-size:14px}
+.mt-attend-grid label.is-on{border-color:#0d40fc;background:#f3f6ff}
+@media (max-width:520px){.mt-attend-head input{flex-basis:100%;min-width:0}.mt-attend-grid{grid-template-columns:1fr}.mt-list li{padding:10px}.mt-admin-main{min-width:0}}

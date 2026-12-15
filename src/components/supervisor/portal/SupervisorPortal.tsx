@@ -7,6 +7,7 @@ import UiIcon from "@/components/ui/UiIcon";
 import SupervisionPolicies from "@/components/policies/SupervisionPolicies";
 import AvailabilityManager from "@/components/supervisor/AvailabilityManager";
 import SupervisorCalendar from "@/components/calendar/SupervisorCalendar";
+import SupervisorMeetings from "@/components/meetings/SupervisorMeetings";
 import SupervisionScheduler from "@/components/supervisionBooking/SupervisionScheduler";
 import BookingsManager from "@/components/supervisor/BookingsManager";
 import FieldworkReview from "@/components/supervisor/FieldworkReview";
@@ -25,7 +26,7 @@ import "@/styles/admin-today.css";
 import "@/styles/supervisor.css";
 
 type Cycle = ReturnType<typeof buildMonthCycle>;
-type Section = "today" | "calendar" | "trainees" | "competency" | "messages" | "scheduling" | "bookings" | "policies";
+type Section = "today" | "calendar" | "trainees" | "competency" | "messages" | "scheduling" | "bookings" | "meetings" | "policies";
 type FileTab = "summary" | "sessions" | "review" | "chat" | "plan" | "records" | "files";
 
 const MONTH_NAMES = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
@@ -75,6 +76,7 @@ export default function SupervisorPortal(props: Props) {
     { key: "messages", label: "المحادثات", icon: "message" },
     { key: "scheduling", label: "جلسات الإشراف", icon: "calendar" },
     { key: "bookings", label: "المقابلات والمواعيد", icon: "calendar" },
+    ...(!isConsultant ? [{ key: "meetings" as Section, label: "اللقاءات الشهرية", icon: "users" }] : []),
     ...(!isConsultant ? [{ key: "policies" as Section, label: "السياسات", icon: "book" }] : []),
   ];
   const validTrainee = trainees.some((t) => t.id === props.initialTraineeId) ? props.initialTraineeId! : null;
@@ -241,6 +243,13 @@ export default function SupervisorPortal(props: Props) {
           <div className="sp-stack">
             <PageHead title="التقويم" hint="مقابلاتك وجلسات الإشراف ومواعيدك المتاحة في مكان واحد. اسحب على أي وقت فاضي لإضافة مواعيد." />
             <SupervisorCalendar supervisorId={supervisor.id} onOpenSection={(s) => go(s)} />
+          </div>
+        )}
+
+        {section === "meetings" && (
+          <div className="sp-stack">
+            <PageHead title="اللقاءات الشهرية" hint="لقاء المشرفين أول أربعاء من كل شهر. ادخل من هنا، وتجد شهادات حضورك أسفل الصفحة." />
+            <SupervisorMeetings />
           </div>
         )}
 

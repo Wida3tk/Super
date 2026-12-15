@@ -2,7 +2,7 @@
 // their open interview slots (availability), supervision sessions (appointments)
 // and open session slots. Dates and times are Riyadh wall-clock strings.
 
-export type CalendarKind = "interview" | "consultation" | "interview_slot" | "session" | "session_slot";
+export type CalendarKind = "interview" | "consultation" | "interview_slot" | "session" | "session_slot" | "meeting";
 export type CalendarState = "upcoming" | "open" | "completed" | "missed" | "cancelled";
 
 export type CalendarEvent = {
@@ -23,6 +23,7 @@ export const KIND_LABEL: Record<CalendarKind, string> = {
   interview_slot: "موعد متاح للمقابلات",
   session: "جلسة إشراف",
   session_slot: "موعد متاح للجلسات",
+  meeting: "اللقاء الشهري",
 };
 
 export const STATE_LABEL: Record<CalendarState, string> = {
@@ -57,7 +58,7 @@ function appointmentState(a: Doc): CalendarState {
 }
 
 export function buildCalendarEvents(
-  src: { bookings: Doc[]; availability: Doc[]; appointments: Doc[]; sessionSlots: Doc[] },
+  src: { bookings: Doc[]; availability: Doc[]; appointments: Doc[]; sessionSlots: Doc[]; meetings?: Doc[] },
   from: string,
   to: string,
 ): CalendarEvent[] {
@@ -83,6 +84,9 @@ export function buildCalendarEvents(
   }
   for (const s of src.sessionSlots.filter(ok).filter((s) => s.status === "open")) {
     out.push({ id: s.id, kind: "session_slot", date: s.date as string, time: s.time as string, duration: Number(s.duration) || 1, title: "متاح", state: "open", meetLink: str(s.meetLink) || undefined });
+  }
+  for (const m of (src.meetings || []).filter(ok).filter((m) => m.status === "scheduled")) {
+    out.push({ id: m.id, kind: "meeting", date: m.date as string, time: m.time as string, duration: 1, title: str(m.title) || "اللقاء الشهري", state: "upcoming", meetLink: str(m.meetLink) || undefined });
   }
   return out.sort((a, b) => (a.date + a.time).localeCompare(b.date + b.time) || a.kind.localeCompare(b.kind));
 }
