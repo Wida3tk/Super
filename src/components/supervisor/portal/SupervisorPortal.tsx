@@ -1,5 +1,6 @@
 "use client";
 
+import { leaveActive, riyadhToday } from "@/lib/trainee/leave";
 import { useEffect, useMemo, useState } from "react";
 import LogoutButton from "@/components/LogoutButton";
 import UiIcon from "@/components/ui/UiIcon";
@@ -499,6 +500,8 @@ function TraineeList({
   onLogSession: () => void;
 }) {
   const license = new Map(trainees.map((t) => [t.id, t.license || "QASP-S"]));
+  const today = riyadhToday();
+  const onLeave = new Map(trainees.filter((t) => leaveActive(t.leave, today)).map((t) => [t.id, t.leave.until as string]));
   const q = search.trim().toLowerCase();
   const rows = cycle.rows
     .filter((r) => (!stageFilter || r.stage === stageFilter) && (!alertFilter || r.alerts.includes(alertFilter)))
@@ -585,6 +588,7 @@ function TraineeList({
                       </td>
                       <td data-label="الحالة">
                         <span className={`sk-chip ${stage.tone === "muted" ? "" : stage.tone}`}>{stage.label}</span>
+                        {onLeave.has(r.traineeId) && <span className="sk-chip warning sk-block">في إجازة حتى {onLeave.get(r.traineeId)}</span>}
                         {r.sessions.unconfirmed > 0 && <small className="sk-faint sk-block">{r.sessions.unconfirmed} جلسة بلا إقرار المتدرب</small>}
                       </td>
                       <td className="sk-cell-alerts">

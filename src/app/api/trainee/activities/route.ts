@@ -5,6 +5,13 @@ import { adminDb } from "@/lib/firebase/admin";
 import { getAuthenticatedTrainee, hasActiveTraineeService } from "@/lib/auth/serverAuth";
 import type { FieldworkActivityType } from "@/types";
 import { getTraineeActivityLedger } from "@/lib/supervision/activityLedger";
+import { leaveActive, riyadhToday } from "@/lib/trainee/leave";
+
+/** Hours cannot be added or sent while the trainee is on leave. */
+const onLeave = (trainee: any) =>
+  leaveActive(trainee?.leave, riyadhToday())
+    ? NextResponse.json({ error: "ON_LEAVE", until: trainee.leave.until }, { status: 409 })
+    : null;
 
 const TYPES = new Set<FieldworkActivityType>([
   "direct",
@@ -58,6 +65,8 @@ export async function POST(req: NextRequest) {
   const trainee = await getAuthenticatedTrainee();
   if (!trainee || !hasActiveTraineeService(trainee))
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  const leaveBlock = onLeave(trainee);
+  if (leaveBlock) return leaveBlock;
   const body = await req.json();
   const {
     date,
@@ -168,6 +177,8 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   if (!hasActiveTraineeService(trainee))
     return NextResponse.json({ error: "ASSIGNMENT_REQUIRED" }, { status: 403 });
+  const leaveBlock = onLeave(trainee);
+  if (leaveBlock) return leaveBlock;
   const body = await req.json();
   const { id, action } = body;
   if (!id || !["submit", "update"].includes(action))
