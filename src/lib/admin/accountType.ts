@@ -17,3 +17,10 @@ export const offersSupervision = (s?: { accountType?: unknown } | null) => accou
 export const isPublicProvider = (s?: { accountType?: unknown } | null) => accountTypeOf(s) !== "evaluator";
 
 export const isEvaluatorOnly = (s?: { accountType?: unknown } | null) => accountTypeOf(s) === "evaluator";
+
+/** Marked by the admin as a competency evaluator (any account type). */
+export const isCompetencyEvaluator = (s?: { competencyEvaluator?: unknown } | null) => s?.competencyEvaluator === true;
+
+/** Can be in an administrative assistant's scope: takes supervision trainees, or evaluates competency candidates. */
+export const assistantScopeProvider = (s?: { accountType?: unknown; competencyEvaluator?: unknown; isActive?: unknown } | null) =>
+  !!s && s.isActive !== false && (offersSupervision(s) || isCompetencyEvaluator(s));
