@@ -14,21 +14,21 @@ import { normalizeIdentityPhone } from "@/lib/identity/normalize";
 import { initialIntakeStatus, intakeAllowsBooking, intakeOpen, QUOTE_REQUESTS, type Intake, type IntakeInput, type IntakeStatus } from "./intake";
 
 const appUrl = () => process.env.NEXT_PUBLIC_APP_URL || "https://spv.sulukera.com";
-const portalUrl = () => `${appUrl()}/ar/trainee-dashboard`;
+export const portalUrl = () => `${appUrl()}/ar/trainee-dashboard`;
 const keyFor = (kind: "email" | "phone", value: string) => adminDb.collection("identityKeys").doc(`${kind}_${createHash("sha256").update(value).digest("hex")}`);
 const OPEN_OFFER = ["quote_sent", "trainee_signing", "supervisor_signing", "payment_pending", "admin_review"];
 
 /** Lifecycle and board stage that match each request status. */
-function stagesFor(status: IntakeStatus) {
+export function stagesFor(status: IntakeStatus) {
   if (status === "awaiting_booking" || status === "interview_booked") return { lifecycleStage: "initial_interview", onboardingStage: "initial_interview" };
   if (status === "awaiting_decision") return { lifecycleStage: "post_interview", onboardingStage: "awaiting_decisions" };
   if (status === "declined") return { lifecycleStage: "initial_interview", onboardingStage: "initial_interview" };
   return { lifecycleStage: "post_interview", onboardingStage: "admin_review" };
 }
 
-type QuoteSeed = { traineeId: string; name: string; email: string; phone: string; license: string; supervisorId: string; supervisorName: string; orderRef: string; createdBy: string; createdByName: string };
+export type QuoteSeed = { traineeId: string; name: string; email: string; phone: string; license: string; supervisorId: string; supervisorName: string; orderRef: string; createdBy: string; createdByName: string };
 
-function createQuoteRequest(tx: FirebaseFirestore.Transaction, seed: QuoteSeed, now: string) {
+export function createQuoteRequest(tx: FirebaseFirestore.Transaction, seed: QuoteSeed, now: string) {
   const ref = adminDb.collection(QUOTE_REQUESTS).doc();
   tx.create(ref, { ...seed, status: "pending", source: "intake", createdAt: now, updatedAt: now });
   tx.create(adminDb.collection("notifications").doc(), {
@@ -55,7 +55,7 @@ export async function notifyQuoteRequest(seed: Pick<QuoteSeed, "name" | "supervi
   } catch (error) { console.error("[intake] quote request email:", error); }
 }
 
-async function supervisorName(id: string) {
+export async function supervisorName(id: string) {
   return String((await adminDb.collection("supervisors").doc(id).get()).data()?.name || "المشرف");
 }
 

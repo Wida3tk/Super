@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { assistantFetch } from "@/lib/auth/assistantClient";
 import SupervisorHoursUpdate from "./SupervisorHoursUpdate";
 import LogoutButton from "@/components/LogoutButton";
-import AssistantIntake, { type IntakeRow } from "./AssistantIntake";
+import AssistantIntake, { isLate, type IntakeRow } from "./AssistantIntake";
 import AssistantCompetency, { type CompetencyRow } from "./AssistantCompetency";
 import { ChatInbox, useUnreadMessages } from "@/components/messages/Chat";
 import { LIFECYCLE_STAGES, resolveLifecycleStage } from "@/lib/lifecycle/stages";
@@ -82,7 +82,7 @@ export default function AssistantWorkspace({ name }: { name: string }) {
   const kpis = [
     { label: "طلبات مفتوحة", value: open.length, tone: "blue", go: "requests" as Tab },
     { label: "بانتظار عرض السعر", value: open.filter((r) => r.status === "awaiting_quote").length, tone: "amber", go: "requests" as Tab },
-    { label: "بانتظار حجز أو قرار", value: open.filter((r) => ["awaiting_booking", "awaiting_decision", "declined"].includes(r.status)).length, tone: "violet", go: "requests" as Tab },
+    { label: "طلبات متأخرة", value: open.filter(isLate).length, tone: "violet", go: "requests" as Tab },
     { label: "تقييم كفاءة بانتظار مقيّم", value: unlinked, tone: "rose", go: "competency" as Tab },
     { label: "رسائل غير مقروءة", value: unread, tone: "teal", go: "chats" as Tab },
   ];

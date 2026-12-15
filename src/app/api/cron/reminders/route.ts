@@ -65,6 +65,15 @@ export async function GET(request: NextRequest) {
       console.error('Agreement reminders failed:', e);
     }
 
+    // Paid interview requests: trainees who have not booked or decided, and late-request summaries.
+    let intakeFollowUps = { reminded: 0, summaries: 0 };
+    try {
+      const { runIntakeFollowUps } = await import('@/lib/onboarding/intakeFollowUpServer');
+      intakeFollowUps = await runIntakeFollowUps();
+    } catch (e) {
+      console.error('Intake follow-ups failed:', e);
+    }
+
     // Trainees coming back from leave tomorrow, and their supervisors.
     let leaveRemindersSent = 0;
     try {
@@ -92,7 +101,7 @@ export async function GET(request: NextRequest) {
       console.error('Competency cleanup failed:', e);
     }
 
-    return NextResponse.json({ success: true, remindersSent: sent, loggingRemindersSent, agreementRemindersSent, leaveRemindersSent, meetingRemindersSent, competencyVideosRemoved });
+    return NextResponse.json({ success: true, remindersSent: sent, loggingRemindersSent, agreementRemindersSent, leaveRemindersSent, meetingRemindersSent, competencyVideosRemoved, intakeFollowUps });
   } catch (error) {
     console.error('Reminder cron failed:', error);
     return NextResponse.json({ error: 'REMINDER_JOB_FAILED' }, { status: 500 });
