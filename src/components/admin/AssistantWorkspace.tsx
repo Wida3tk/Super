@@ -4,10 +4,11 @@ import { assistantFetch } from "@/lib/auth/assistantClient";
 import SupervisorHoursUpdate from "./SupervisorHoursUpdate";
 import LogoutButton from "@/components/LogoutButton";
 import AssistantIntake, { type IntakeRow } from "./AssistantIntake";
+import AssistantCompetency, { type CompetencyRow } from "./AssistantCompetency";
 import { ChatInbox, useUnreadMessages } from "@/components/messages/Chat";
 import { LIFECYCLE_STAGES, resolveLifecycleStage } from "@/lib/lifecycle/stages";
 
-type Tab = "requests" | "chats" | "trainees" | "tools";
+type Tab = "requests" | "chats" | "trainees" | "competency" | "tools";
 type Trainee = { id: string; name: string; email: string; phone: string; license: string; status: string; lifecycleStage: string; currentSupervisorId: string };
 type Supervisor = { id: string; name: string; email: string };
 type Account = { exists: boolean; lastSignIn: string; created: string; status: string; invitedAt: string; resetSentAt: string; inviteExpiresAt: string };
@@ -23,6 +24,7 @@ const TABS: { key: Tab; label: string; icon: string }[] = [
   { key: "requests", label: "طلبات المقابلات", icon: "📋" },
   { key: "chats", label: "المحادثات", icon: "💬" },
   { key: "trainees", label: "المتدربون", icon: "👥" },
+  { key: "competency", label: "تقييم الكفاءة", icon: "🎯" },
   { key: "tools", label: "أدوات", icon: "🧰" },
 ];
 const requestNames: Record<string, string> = { assign_supervisor: "تغيير أو إسناد المشرف", change_status: "تغيير حالة المتدرب", update_identity: "تعديل الاسم أو البريد", follow_up: "متابعة طلب أو مستند ناقص" };
@@ -39,6 +41,7 @@ export default function AssistantWorkspace({ name }: { name: string }) {
   const [trainees, setTrainees] = useState<Trainee[]>([]), [supervisors, setSupervisors] = useState<Supervisor[]>([]);
   const [cursor, setCursor] = useState<{ after: string | null; createdAfter: string | null } | null>(null);
   const [intakes, setIntakes] = useState<IntakeRow[]>([]);
+  const [candidates, setCandidates] = useState<CompetencyRow[]>([]);
   const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [unread, setUnread] = useUnreadMessages("assistant", tab !== "chats");
@@ -48,6 +51,8 @@ export default function AssistantWorkspace({ name }: { name: string }) {
     if (fromUrl && TABS.some((t) => t.key === fromUrl)) setTab(fromUrl);
   }, []);
   useEffect(() => { window.history.replaceState(null, "", `${window.location.pathname}${tab === "requests" ? "" : `?tab=${tab}`}`); }, [tab]);
+  // Keep the active tab in view on narrow screens, where the tab bar scrolls sideways.
+  useEffect(() => { document.querySelector(".aw-tabs .is-on")?.scrollIntoView({ block: "nearest", inline: "nearest" }); }, [tab]);
   useEffect(() => { if (!toast) return; const t = setTimeout(() => setToast(null), 6000); return () => clearTimeout(t); }, [toast]);
 
   const load = useCallback(async (more = false) => {
@@ -73,10 +78,12 @@ export default function AssistantWorkspace({ name }: { name: string }) {
   }, []);
 
   const open = intakes.filter((r) => r.open);
+  const unlinked = candidates.filter((r) => !r.evaluatorId).length;
   const kpis = [
     { label: "طلبات مفتوحة", value: open.length, tone: "blue", go: "requests" as Tab },
     { label: "بانتظار عرض السعر", value: open.filter((r) => r.status === "awaiting_quote").length, tone: "amber", go: "requests" as Tab },
     { label: "بانتظار حجز أو قرار", value: open.filter((r) => ["awaiting_booking", "awaiting_decision", "declined"].includes(r.status)).length, tone: "violet", go: "requests" as Tab },
+    { label: "تقييم كفاءة بانتظار مقيّم", value: unlinked, tone: "rose", go: "competency" as Tab },
     { label: "رسائل غير مقروءة", value: unread, tone: "teal", go: "chats" as Tab },
   ];
 
@@ -92,7 +99,7 @@ export default function AssistantWorkspace({ name }: { name: string }) {
           <LogoutButton />
         </div>
         <h1>{greeting()}، {name}</h1>
-        <p>تابع طلبات المقابلات، ورد على المتدربين باسم المرشد الأكاديمي، واخدم ملفاتهم من مكان واحد.</p>
+        <p>تابع طلبات المقابلات، وأسند متدربي تقييم الكفاءة، ورد على المتدربين باسم المرشد الأكاديمي، من مكان واحد.</p>
         <div className="aw-kpis">
           {kpis.map((k) => (
             <button key={k.label} type="button" className={`aw-kpi is-${k.tone}`} onClick={() => setTab(k.go)}>
@@ -108,6 +115,7 @@ export default function AssistantWorkspace({ name }: { name: string }) {
             <span aria-hidden="true">{t.icon}</span>{t.label}
             {t.key === "chats" && unread > 0 && <em>{unread}</em>}
             {t.key === "requests" && open.length > 0 && <em className="is-soft">{open.length}</em>}
+            {t.key === "competency" && unlinked > 0 && <em className="is-soft">{unlinked}</em>}
           </button>
         ))}
       </nav>
@@ -122,6 +130,7 @@ export default function AssistantWorkspace({ name }: { name: string }) {
             <p className="aw-foot">تظهر ردودك للمتدرب باسم «المرشد الأكاديمي».</p>
           </section>
         )}
+        <div hidden={tab !== "competency"}><AssistantCompetency onRows={setCandidates} /></div>
         {tab === "trainees" && <TraineesPane trainees={trainees} supervisors={supervisors} cursor={cursor} busy={busy} run={run} load={load} />}
         {tab === "tools" && <ToolsPane supervisors={supervisors} busy={busy} />}
       </div>

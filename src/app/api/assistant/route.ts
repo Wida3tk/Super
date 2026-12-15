@@ -11,6 +11,7 @@ import { openIntake } from "@/lib/onboarding/intakeServer";
 import { inviteTrainee, resetTraineePassword } from "@/lib/auth/supervisorInvite";
 import { sendAgreementEmail } from "@/lib/email/emailService";
 import { AGREEMENT_ON_HOLD } from "@/lib/agreements/model";
+import { assistantCompetencyBoard, assistantLinkCandidate } from "@/lib/competency/assistant";
 export const dynamic = "force-dynamic";
 const emailValid = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 const clean = (value: unknown, max = 200) => typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -50,6 +51,7 @@ export async function GET(req: NextRequest) {
       learnerRequests: learnerRequests.docs.map(d => ({ id: d.id, type: d.data().type || d.data().action || "طلب متدرب", status: d.data().status || "" })),
     }, { headers: { "Cache-Control": "no-store" } });
   }
+  if (req.nextUrl.searchParams.get("competency") === "1") return NextResponse.json(await assistantCompetencyBoard(user), { headers: { "Cache-Control": "no-store" } });
   if (req.nextUrl.searchParams.get("intakes") === "1") return NextResponse.json({ intakes: await intakeBoard(user) }, { headers: { "Cache-Control": "no-store" } });
   const after = req.nextUrl.searchParams.get("after") || "", createdAfter = req.nextUrl.searchParams.get("createdAfter") || "";
   if ([after, createdAfter].some(value => value && !validDocumentId(value))) return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
@@ -129,9 +131,9 @@ export async function POST(req: NextRequest) {
   const user = await getAuthenticatedAssistant();
   if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const body = await req.json();
-  const allowed: Record<string, string[]> = { intake: ["action", "name", "email", "phone", "license", "orderRef", "supervisorScope", "supervisorIds", "interviewDone", "interviewSupervisorId", "wantsToContinue"], create: ["action", "name", "email", "phone", "license", "supervisorId"], phone: ["action", "traineeId", "phone"], invite: ["action", "traineeId"], reset: ["action", "traineeId"], request: ["action", "traineeId", "requestType", "proposal", "note"] };
+  const allowed: Record<string, string[]> = { intake: ["action", "name", "email", "phone", "license", "orderRef", "supervisorScope", "supervisorIds", "interviewDone", "interviewSupervisorId", "wantsToContinue"], create: ["action", "name", "email", "phone", "license", "supervisorId"], phone: ["action", "traineeId", "phone"], invite: ["action", "traineeId"], reset: ["action", "traineeId"], competency_link: ["action", "candidateId", "evaluatorId"], request: ["action", "traineeId", "requestType", "proposal", "note"] };
   if (!body || typeof body.action !== "string" || !Object.prototype.hasOwnProperty.call(allowed, body.action) || Object.keys(body).some(key => !allowed[body.action].includes(key))) return NextResponse.json({ error: "ACTION_NOT_ALLOWED" }, { status: 403 });
-  if (!["create", "intake"].includes(body.action) && !validDocumentId(body.traineeId)) return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
+  if (body.action === "competency_link" ? !validDocumentId(body.candidateId) || !validDocumentId(body.evaluatorId) : !["create", "intake"].includes(body.action) && !validDocumentId(body.traineeId)) return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
   try {
     if (body.action === "intake") {
       const parsed = parseIntakeInput(body);
@@ -177,6 +179,10 @@ export async function POST(req: NextRequest) {
         assistantAudit(tx, user, "assistant_trainee_created", ref.id, { supervisorRequested: body.supervisorId });
       });
       return NextResponse.json({ success: true, id: ref.id });
+    }
+    if (body.action === "competency_link") {
+      const { first } = await assistantLinkCandidate(user, body.candidateId, body.evaluatorId);
+      return NextResponse.json({ success: true, message: first ? "أُسند المتدرب للمقيّم، ووصله بريد بدء الخدمة وإنشاء كلمة المرور." : "نُقل المتدرب للمقيّم الجديد، ووصل المقيّم إشعار." });
     }
     if (body.action === "invite" || body.action === "reset") {
       const result = await accountEmail(user, body.traineeId, body.action);
