@@ -9,6 +9,9 @@ const messages: Record<string, string> = {
   INTAKE_EXISTS: "يوجد طلب مقابلة مفتوح لهذا المتدرب.", OFFER_EXISTS: "يوجد عرض سعر مفتوح لهذا البريد لدى المحاسب.",
   MISSING_EMAIL: "لا يوجد بريد صالح في ملف المتدرب.", SUPERVISOR_WITHDRAWN: "مشرف هذا المتدرب منسحب؛ لا تُرسل له رسائل. راجع الإدارة.",
   SENT_RECENTLY: "أُرسل بريد قبل دقائق؛ انتظر قليلًا قبل الإرسال مجددًا.", NO_ACCOUNT: "لا يوجد حساب دخول بعد؛ أرسل بريد التفعيل بدلًا من ذلك.",
+  WRONG_STATUS: "تغيّرت حالة الطلب؛ حدّث الصفحة.", REMINDED_TODAY: "أُرسل تذكير لهذا المتدرب خلال آخر 24 ساعة.", EMAIL_FAILED: "تعذّر إرسال البريد؛ حاول بعد قليل.",
+  NOT_CANCELLABLE: "لا يمكن إلغاء الطلب في هذه المرحلة؛ عرض السعر عند المحاسب.", REASON_REQUIRED: "اكتب سبب الإلغاء.",
+  INTERVIEW_NOT_YET: "موعد المقابلة لم يحن بعد.",
   ACTION_NOT_ALLOWED: "هذه العملية غير متاحة للمساعد.", AUTH_UPDATE_FAILED_ACCESS_DISABLED: "تعذر تحديث تسجيل الدخول؛ أُبقي الحساب معطّلًا للأمان. حاول مجددًا.",
 };
 export async function assistantFetch(path: string, body?: Record<string, unknown> | FormData, method?: string) {

@@ -6,7 +6,8 @@ import { assistantCanAccessSupervisor, assistantCanAccessTrainee, assistantProfi
 import { AssistantError, assistantAudit, liveAssistant, scopedTrainee } from "@/lib/auth/assistantOperations";
 import { normalizeIdentityEmail, normalizeIdentityPhone } from "@/lib/identity/normalize";
 import { offersSupervision } from "@/lib/admin/accountType";
-import { INTAKE_LABEL, intakeOpen, parseIntakeInput, type Intake } from "@/lib/onboarding/intake";
+import { INTAKE_LABEL, INTAKE_RECORDABLE, INTAKE_REMINDABLE, OWNER_LABEL, intakeCancellable, intakeFollowUp, intakeOpen, parseIntakeInput, type Intake } from "@/lib/onboarding/intake";
+import { cancelIntake, followUpFacts, recordIntakeInterview, remindIntakeTrainee } from "@/lib/onboarding/intakeFollowUpServer";
 import { openIntake } from "@/lib/onboarding/intakeServer";
 import { inviteTrainee, resetTraineePassword } from "@/lib/auth/supervisorInvite";
 import { sendAgreementEmail } from "@/lib/email/emailService";
@@ -73,26 +74,44 @@ const OFFER_STEP: Record<string, string> = {
   supervisor_signing: "وقّع المتدرب، بانتظار توقيع المشرف", payment_pending: "وقّع الطرفان، بانتظار السداد",
   admin_review: "بانتظار تأكيد السداد", approved: "مدفوع وفُعّلت الخدمة", cancelled: "أُلغي العرض",
 };
-/** Paid interview requests in the assistant's scope and where each one stands, without any amounts. */
+/** Paid interview requests in the assistant's scope, where each one stands and on whom it waits, without any amounts. */
 async function intakeBoard(user: NonNullable<Awaited<ReturnType<typeof getAuthenticatedAssistant>>>) {
-  const snap = await adminDb.collection("trainees").where("intake.paid", "==", true).limit(200).get();
+  const snap = await adminDb.collection("trainees").where("intake.paid", "==", true).limit(300).get();
   const rows = snap.docs.filter((d) => assistantCanAccessTrainee(user, d.data()));
-  const offerIds = [...new Set(rows.map((d) => String((d.data().intake as Intake).offerId || "")).filter(Boolean))];
   const supIds = [...new Set(rows.map((d) => String(d.data().currentSupervisorId || (d.data().intake as Intake).interviewSupervisorId || "")).filter(Boolean))];
-  const [offers, sups] = await Promise.all([
-    offerIds.length ? adminDb.getAll(...offerIds.map((id) => adminDb.collection("supervisionOffers").doc(id))) : [],
+  const [facts, sups] = await Promise.all([
+    followUpFacts(rows),
     supIds.length ? adminDb.getAll(...supIds.map((id) => adminDb.collection("supervisors").doc(id))) : [],
   ]);
-  const offerStatus = new Map(offers.map((d) => [d.id, String(d.data()?.status || "")]));
   const supName = new Map(sups.map((d) => [d.id, String(d.data()?.name || "")]));
+  const now = new Date();
   return rows.map((d) => {
-    const data = d.data(), intake = data.intake as Intake;
-    const offer = intake.offerId ? offerStatus.get(intake.offerId) || "" : "";
-    const step = intake.status === "activated" ? "مدفوع وفُعّلت الخدمة" : offer && intake.status === "quote_sent" ? OFFER_STEP[offer] || INTAKE_LABEL.quote_sent : INTAKE_LABEL[intake.status] || intake.status;
+    const data = d.data(), intake = data.intake as Intake & { manualReminderAt?: string; autoReminder?: { status: string; count: number; at: string }; cancelReason?: string };
+    const f = facts.get(d.id);
+    const offer = f?.offerStatus || "";
+    const open = intakeOpen(intake);
+    const step = intake.status === "activated" ? "مدفوع وفُعّلت الخدمة"
+      : intake.status === "quote_sent" && offer === "trainee_signing" && f?.agreementHeld ? "قبل العرض، بانتظار إرسال الاتفاقية"
+      : offer && intake.status === "quote_sent" ? OFFER_STEP[offer] || INTAKE_LABEL.quote_sent : INTAKE_LABEL[intake.status] || intake.status;
+    const followUp = open && f ? intakeFollowUp(f, now) : null;
+    const auto = intake.autoReminder?.status === intake.status ? intake.autoReminder : null;
     return { id: d.id, name: String(data.name || ""), email: String(data.email || ""), orderRef: intake.orderRef, status: intake.status, step,
-      open: intakeOpen(intake), supervisorName: supName.get(String(data.currentSupervisorId || intake.interviewSupervisorId || "")) || "",
-      createdAt: intake.createdAt, updatedAt: intake.updatedAt };
-  }).sort((a, b) => Number(b.open) - Number(a.open) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
+      open, supervisorName: supName.get(String(data.currentSupervisorId || intake.interviewSupervisorId || "")) || "",
+      createdAt: intake.createdAt, updatedAt: intake.updatedAt,
+      followUp: followUp ? { late: followUp.late, owner: followUp.owner, ownerLabel: OWNER_LABEL[followUp.owner], reason: followUp.reason, days: followUp.days } : null,
+      bookingDate: f?.bookingDate || "",
+      supervisorScope: intake.supervisorScope, supervisorIds: intake.supervisorScope === "all" ? [] : intake.supervisorIds || [],
+      bookedSupervisorId: intake.status === "interview_booked" ? String(intake.interviewSupervisorId || "") : "",
+      can: {
+        remind: open && INTAKE_REMINDABLE.includes(intake.status),
+        record: open && INTAKE_RECORDABLE.includes(intake.status) && (intake.status !== "interview_booked" || !!followUp?.late),
+        cancel: open && !!f && intakeCancellable(f),
+      },
+      lastReminder: [intake.manualReminderAt || "", auto?.at || ""].sort().pop() || "",
+      autoReminders: auto?.count || 0,
+      cancelReason: intake.status === "cancelled" ? String(intake.cancelReason || "") : "",
+    };
+  }).sort((a, b) => Number(b.open) - Number(a.open) || Number(!!b.followUp?.late) - Number(!!a.followUp?.late) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
 }
 
 const RESEND_MINUTES = 10;
@@ -130,7 +149,7 @@ export async function POST(req: NextRequest) {
   const user = await getAuthenticatedAssistant();
   if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const body = await req.json();
-  const allowed: Record<string, string[]> = { intake: ["action", "name", "email", "phone", "license", "orderRef", "supervisorScope", "supervisorIds", "interviewDone", "interviewSupervisorId", "wantsToContinue"], create: ["action", "name", "email", "phone", "license", "supervisorId"], phone: ["action", "traineeId", "phone"], invite: ["action", "traineeId"], reset: ["action", "traineeId"], competency_link: ["action", "candidateId", "evaluatorId"], request: ["action", "traineeId", "requestType", "proposal", "note"] };
+  const allowed: Record<string, string[]> = { intake: ["action", "name", "email", "phone", "license", "orderRef", "supervisorScope", "supervisorIds", "interviewDone", "interviewSupervisorId", "wantsToContinue"], create: ["action", "name", "email", "phone", "license", "supervisorId"], phone: ["action", "traineeId", "phone"], invite: ["action", "traineeId"], reset: ["action", "traineeId"], competency_link: ["action", "candidateId", "evaluatorId"], intake_remind: ["action", "traineeId"], intake_cancel: ["action", "traineeId", "reason"], intake_interview: ["action", "traineeId", "supervisorId", "wantsToContinue"], request: ["action", "traineeId", "requestType", "proposal", "note"] };
   if (!body || typeof body.action !== "string" || !Object.prototype.hasOwnProperty.call(allowed, body.action) || Object.keys(body).some(key => !allowed[body.action].includes(key))) return NextResponse.json({ error: "ACTION_NOT_ALLOWED" }, { status: 403 });
   if (body.action === "competency_link" ? !validDocumentId(body.candidateId) || !validDocumentId(body.evaluatorId) : !["create", "intake"].includes(body.action) && !validDocumentId(body.traineeId)) return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
   try {
@@ -182,6 +201,16 @@ export async function POST(req: NextRequest) {
     if (body.action === "competency_link") {
       const { first } = await assistantLinkCandidate(user, body.candidateId, body.evaluatorId);
       return NextResponse.json({ success: true, message: first ? "أُسند المتدرب للمقيّم، ووصله بريد بدء الخدمة وإنشاء كلمة المرور." : "نُقل المتدرب للمقيّم الجديد، ووصل المقيّم إشعار." });
+    }
+    if (body.action === "intake_remind") return NextResponse.json({ success: true, ...(await remindIntakeTrainee(user, body.traineeId)) });
+    if (body.action === "intake_cancel") {
+      const reason = clean(body.reason, 300);
+      if (!reason) throw new AssistantError("REASON_REQUIRED", 400);
+      return NextResponse.json({ success: true, ...(await cancelIntake(user, body.traineeId, reason)) });
+    }
+    if (body.action === "intake_interview") {
+      if (!validDocumentId(body.supervisorId) || typeof body.wantsToContinue !== "boolean") throw new AssistantError("INVALID_DATA", 400);
+      return NextResponse.json({ success: true, ...(await recordIntakeInterview(user, body.traineeId, body.supervisorId, body.wantsToContinue)) });
     }
     if (body.action === "invite" || body.action === "reset") {
       const result = await accountEmail(user, body.traineeId, body.action);
