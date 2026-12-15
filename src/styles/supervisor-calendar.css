@@ -23,7 +23,7 @@
 
 /* kind colours */
 .k-interview{--k:var(--c-int);--kb:var(--c-int-bg)}.k-consultation{--k:var(--c-con);--kb:var(--c-con-bg)}.k-session{--k:var(--c-ses);--kb:var(--c-ses-bg)}
-.k-interview_slot{--k:var(--c-int);--kb:#f7f9ff}.k-session_slot{--k:var(--c-ses);--kb:#f5fcf9}
+.k-meeting{--k:#b45309;--kb:#fff4e0}.k-interview_slot{--k:var(--c-int);--kb:#f7f9ff}.k-session_slot{--k:var(--c-ses);--kb:#f5fcf9}
 
 /* week / day grid */
 .cal-grid-wrap{overflow-x:auto;border:1px solid var(--c-line);border-radius:14px}

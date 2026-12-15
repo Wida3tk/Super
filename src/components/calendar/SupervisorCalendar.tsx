@@ -13,7 +13,7 @@ type View = "day" | "week" | "month";
 type Draft = { date: string; from: number; to: number };
 const HOUR_PX = 52;
 const SNAP = 30;
-const KINDS: CalendarKind[] = ["interview", "consultation", "interview_slot", "session", "session_slot"];
+const KINDS: CalendarKind[] = ["interview", "consultation", "interview_slot", "session", "session_slot", "meeting"];
 const DAY_NAMES = ["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"];
 
 const fmt = (opts: Intl.DateTimeFormatOptions, d: string) =>
@@ -54,7 +54,7 @@ function layout(events: CalendarEvent[]) {
   return placed;
 }
 
-export default function SupervisorCalendar({ supervisorId, onOpenSection }: { supervisorId: string; onOpenSection?: (section: "bookings" | "scheduling") => void }) {
+export default function SupervisorCalendar({ supervisorId, onOpenSection }: { supervisorId: string; onOpenSection?: (section: "bookings" | "scheduling" | "meetings") => void }) {
   const today = riyadhNow().date;
   const [view, setView] = useState<View>("week");
   const [anchor, setAnchor] = useState(today);
@@ -114,7 +114,7 @@ export default function SupervisorCalendar({ supervisorId, onOpenSection }: { su
       </div>
 
       <div className="cal-legend">
-        {KINDS.filter((k) => counts[k] > 0 || (consultant ? k !== "interview" : k !== "consultation")).map((k) => (
+        {KINDS.filter((k) => counts[k] > 0 || (k !== "meeting" && (consultant ? k !== "interview" : k !== "consultation"))).map((k) => (
           <button key={k} type="button" className={`cal-chip k-${k}`} aria-pressed={!hidden.has(k)} onClick={() => toggleKind(k)}>
             <i />{label(k)}<b>{counts[k]}</b>
           </button>
@@ -260,7 +260,7 @@ async function sessionAction(body: Record<string, unknown>) {
 }
 
 function EventDialog({ event: e, label, onClose, onChanged, onOpenSection }: {
-  event: CalendarEvent; label: (k: CalendarKind) => string; onClose: () => void; onChanged: () => void; onOpenSection?: (s: "bookings" | "scheduling") => void;
+  event: CalendarEvent; label: (k: CalendarKind) => string; onClose: () => void; onChanged: () => void; onOpenSection?: (s: "bookings" | "scheduling" | "meetings") => void;
 }) {
   const { ref, onCancel } = useDialog(onClose);
   const [busy, setBusy] = useState(false);
@@ -312,6 +312,7 @@ function EventDialog({ event: e, label, onClose, onChanged, onOpenSection }: {
         </>}
         {(e.kind === "interview" || e.kind === "consultation") && onOpenSection && <button type="button" onClick={() => onOpenSection("bookings")}>فتح المقابلات والمواعيد</button>}
         {e.kind === "session" && onOpenSection && <button type="button" onClick={() => onOpenSection("scheduling")}>فتح جلسات الإشراف</button>}
+        {e.kind === "meeting" && onOpenSection && <button type="button" onClick={() => onOpenSection("meetings")}>فتح اللقاءات الشهرية</button>}
         {e.meetLink && e.state === "upcoming" && <a className="primary" href={e.meetLink} target="_blank" rel="noreferrer">دخول الاجتماع</a>}
       </footer>
       {e.kind === "session" && e.state === "completed" && <p className="cal-hint">تذكير: سجّل الجلسة في ملف المتدرب لتُحتسب ساعاتها.</p>}

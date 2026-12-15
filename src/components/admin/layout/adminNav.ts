@@ -23,6 +23,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     tabs: [
       { path: "/supervisors", label: "المشرفون" },
       { path: "/bookings", label: "المقابلات والحجوزات" },
+      { path: "/meetings", label: "اللقاءات الشهرية" },
     ],
     // Productivity and the old per-supervisor page now live in the supervisor's file.
     match: ["/import-supervisor", "/productivity"],
