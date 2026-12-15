@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  DEFAULT_COMMISSION, isOverdue, LICENSES, LOG_LABEL, STATUS_LABEL, suggestedClientRate, supervisorHourlyRate, TIER_LABEL, totals,
+  agreementHeld, DEFAULT_COMMISSION, isOverdue, LICENSES, LOG_LABEL, STATUS_LABEL, suggestedClientRate, supervisorHourlyRate, TIER_LABEL, totals,
   type Installment, type Offer, type OfferStatus, type SupervisorTier, type TraineeLicense,
 } from "@/lib/agreements/model";
 import "@/styles/agreements.css";
@@ -234,7 +234,7 @@ export default function AgreementsBoard() {
             <article key={o.id} className="ag-card">
               <div className="ag-item">
                 <div>
-                  <h4>{o.trainee.name} <span className={`ag-pill ${pill}`}>{STATUS_LABEL[o.status]}</span></h4>
+                  <h4>{o.trainee.name} <span className={`ag-pill ${pill}`}>{agreementHeld(o.status) ? "قبل العرض، الاتفاقية موقوفة مؤقتًا" : STATUS_LABEL[o.status]}</span></h4>
                   <p>{o.quoteNo} · {LICENSES[o.pricing.license].label} · المشرف {o.supervisor.name} · {money(tt.monthly)} ر.س شهريًا × {o.pricing.months} · الإجمالي {money(tt.total)} ر.س</p>
                   <p dir="ltr" style={{ textAlign: "right" }}>{o.trainee.email} · {o.trainee.phone}</p>
                   {o.driveError && <p style={{ color: "#a61d1d" }}>تعذّر الحفظ في Google Drive.</p>}
@@ -245,7 +245,7 @@ export default function AgreementsBoard() {
                   <a className="ag-btn" href={`/api/admin/agreements/pdf?id=${o.id}&kind=quote`} target="_blank" rel="noreferrer">عرض السعر</a>
                   {o.status !== "quote_sent" && <a className="ag-btn" href={`/api/admin/agreements/pdf?id=${o.id}&kind=agreement`} target="_blank" rel="noreferrer">الاتفاقية</a>}
                   {o.status === "admin_review" && isAdmin && <button type="button" className="ag-btn is-primary" disabled={!!busy} onClick={() => confirm("اعتماد الاتفاقية بختم سلوكيرا وإرسال النسخ النهائية للمتدرب والمشرف والإدارة؟") && post({ action: "approve", id: o.id }, o.id, "اعتُمدت الاتفاقية وأُرسلت النسخ.")}>{busy === o.id ? "جارٍ الاعتماد…" : "اختم واعتمد"}</button>}
-                  {!["approved", "cancelled"].includes(o.status) && <button type="button" className="ag-btn" disabled={!!busy} onClick={() => post({ action: "resend", id: o.id }, o.id, "أُعيد إرسال الرابط.")}>إعادة الإرسال</button>}
+                  {!["approved", "cancelled"].includes(o.status) && !agreementHeld(o.status) && <button type="button" className="ag-btn" disabled={!!busy} onClick={() => post({ action: "resend", id: o.id }, o.id, "أُعيد إرسال الرابط.")}>إعادة الإرسال</button>}
                   {o.driveError && <button type="button" className="ag-btn" disabled={!!busy} onClick={() => post({ action: "retry_drive", id: o.id }, o.id, "حُفظ في Google Drive.")}>أعد الحفظ في الدرايف</button>}
                   {!["approved", "cancelled"].includes(o.status) && <button type="button" className="ag-btn is-danger" disabled={!!busy} onClick={() => { const reason = prompt("سبب الإلغاء (اختياري):"); if (reason !== null) void post({ action: "cancel", id: o.id, reason }, o.id, "أُلغي العرض."); }}>إلغاء</button>}
                 </div>

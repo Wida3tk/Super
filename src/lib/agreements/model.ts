@@ -125,6 +125,15 @@ export function nextActor(status: OfferStatus): "trainee" | "supervisor" | "admi
   return null;
 }
 
+/**
+ * Temporary hold while the agreement wording is being revised: trainees still accept the quote,
+ * but the agreement is not shown, sent or reminded until this is switched back to false.
+ * Offers accepted meanwhile wait in "trainee_signing"; send each one with «إعادة الإرسال» after resuming.
+ */
+export const AGREEMENT_ON_HOLD = true;
+/** The trainee is at the agreement step while it is on hold. */
+export const agreementHeld = (status: OfferStatus) => AGREEMENT_ON_HOLD && status === "trainee_signing";
+
 export const NEXT_STATUS: Partial<Record<OfferStatus, OfferStatus>> = {
   quote_sent: "trainee_signing",
   trainee_signing: "supervisor_signing",

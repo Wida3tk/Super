@@ -3,7 +3,7 @@ export const maxDuration = 60;
 
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
-import { NEXT_STATUS, STATUS_LABEL, validNationalId, validSignature, type Offer } from "@/lib/agreements/model";
+import { agreementHeld, NEXT_STATUS, STATUS_LABEL, validNationalId, validSignature, type Offer } from "@/lib/agreements/model";
 import { agreementHtml, quoteHtml } from "@/lib/agreements/templates";
 import { loadAssets } from "@/lib/agreements/pdf";
 import {
@@ -15,8 +15,9 @@ const today = () => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" }
 /** What the signer sees: the step they are on and the document to read. */
 function view(o: Offer, role: "trainee" | "supervisor") {
   const assets = loadAssets();
-  let step: "accept_quote" | "sign" | "pay" | "waiting" | "done" | "expired" | "cancelled" = "waiting";
+  let step: "accept_quote" | "sign" | "pay" | "waiting" | "held" | "done" | "expired" | "cancelled" = "waiting";
   if (o.status === "cancelled") step = "cancelled";
+  else if (role === "trainee" && agreementHeld(o.status)) step = "held";
   else if (o.status === "approved") step = "done";
   else if (role === "trainee" && o.status === "quote_sent") step = o.validUntil < today() ? "expired" : "accept_quote";
   else if (role === "trainee" && o.status === "payment_pending") step = "pay";
@@ -26,7 +27,7 @@ function view(o: Offer, role: "trainee" | "supervisor") {
     role, step, status: o.status, statusLabel: STATUS_LABEL[o.status],
     name: role === "trainee" ? o.trainee.name : o.supervisor.name,
     quoteNo: o.quoteNo, agreementNo: o.agreementNo,
-    html: step === "cancelled" || step === "expired" ? "" : showQuote ? quoteHtml(o, assets) : agreementHtml(o, assets, { screen: true }),
+    html: step === "cancelled" || step === "expired" || step === "held" ? "" : showQuote ? quoteHtml(o, assets) : agreementHtml(o, assets, { screen: true }),
     hasQuote: role === "trainee" && !!o.quoteAcceptedAt,
     paymentLink: step === "pay" ? o.paymentLink || "" : "",
   };
@@ -68,6 +69,7 @@ export async function POST(req: NextRequest) {
       tx.update(ref, { status: next.status, quoteAcceptedAt: now, quoteSignature: body.signature, trainee: next.trainee, updatedAt: now, log: next.log });
       return { offer: next, event: "quote_accepted" as const };
     }
+    if (role === "trainee" && agreementHeld(o.status)) return { error: "HELD" };
     if (role === "trainee" && o.status === "trainee_signing" && body.action === "sign") {
       const { token, hash } = newToken();
       supervisorToken = token;
@@ -84,7 +86,7 @@ export async function POST(req: NextRequest) {
   });
 
   if ("error" in result) {
-    const message = { EXPIRED: "انتهت صلاحية العرض. تواصل معنا لإرسال عرض جديد.", NATIONAL_ID: "رقم الهوية غير صحيح (10 أرقام).", WRONG_STEP: "تم هذا الإجراء مسبقًا أو أن الرابط لم يعد صالحًا." }[result.error as string];
+    const message = { EXPIRED: "انتهت صلاحية العرض. تواصل معنا لإرسال عرض جديد.", NATIONAL_ID: "رقم الهوية غير صحيح (10 أرقام).", WRONG_STEP: "تم هذا الإجراء مسبقًا أو أن الرابط لم يعد صالحًا.", HELD: "سنرسل لك اتفاقية الإشراف للتوقيع قريبًا." }[result.error as string];
     return NextResponse.json({ error: result.error, message }, { status: result.error === "NATIONAL_ID" ? 400 : 409 });
   }
   if (result.event === "quote_accepted") await afterQuoteAccepted(result.offer, String(body.t));

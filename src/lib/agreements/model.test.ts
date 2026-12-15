@@ -117,3 +117,11 @@ describe("automatic signing reminders", () => {
     }
   });
 });
+
+import { AGREEMENT_ON_HOLD, agreementHeld } from "./model";
+describe("agreement hold", () => {
+  it("holds only the trainee agreement step, and only while switched on", () => {
+    expect(agreementHeld("trainee_signing")).toBe(AGREEMENT_ON_HOLD);
+    for (const s of ["quote_sent", "supervisor_signing", "payment_pending", "approved"] as const) expect(agreementHeld(s)).toBe(false);
+  });
+});
