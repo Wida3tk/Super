@@ -3,6 +3,8 @@ import "server-only";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
 import { getAuthenticatedSupervisor, getAuthenticatedTrainee, requireAdmin } from "@/lib/auth/serverAuth";
+import { getAuthenticatedAssistant } from "@/lib/auth/assistantAuth";
+import { assistantCanAccessTrainee, type AssistantAccess } from "@/lib/auth/assistantPolicy";
 import { sendNewMessageEmail } from "@/lib/email/emailService";
 import { currentCandidateAssessment } from "@/lib/competency/server";
 import { COMPETENCY_COLLECTION } from "@/lib/competency/model";
@@ -11,7 +13,8 @@ import {
   type Access, type ChatMessage, type ChatRole, type ConversationSummary, type ParsedConversation,
 } from "./model";
 
-export interface Actor { role: ChatRole; id: string; name: string }
+/** `assistant` is set when an administrative assistant writes as the academic advisor, within their scope. */
+export interface Actor { role: ChatRole; id: string; name: string; assistant?: AssistantAccess }
 
 const conversations = () => adminDb.collection("conversations");
 
@@ -20,6 +23,10 @@ export async function resolveActor(as: unknown): Promise<Actor | null> {
   if (as === "admin") {
     const admin = await requireAdmin();
     return admin ? { role: "admin", id: "admin", name: "المرشد الأكاديمي" } : null;
+  }
+  if (as === "assistant") {
+    const assistant = await getAuthenticatedAssistant();
+    return assistant ? { role: "admin", id: "admin", name: "المرشد الأكاديمي", assistant } : null;
   }
   if (as === "supervisor") {
     const supervisor = await getAuthenticatedSupervisor();
@@ -60,6 +67,7 @@ export async function openConversation(id: unknown, actor: Actor) {
   if (!parsed) return null;
   const found = await people(parsed);
   if ((parsed.traineeId && !found.trainee) || (parsed.supervisorId && !found.supervisor) || (parsed.kind === "ce" && !found.assessment)) return null;
+  if (actor.assistant && (parsed.kind !== "at" || !found.trainee || !assistantCanAccessTrainee(actor.assistant, found.trainee))) return null;
   const access = accessFor(parsed, actor, found.trainee, found.assessment as { evaluatorId?: string | null } | null);
   if (!access) return null;
   return { id: String(id), parsed, access, ...found };
@@ -103,6 +111,14 @@ const byRecent = (a: ConversationSummary, b: ConversationSummary) =>
 
 /** Every thread the actor can open, including the ones not started yet. */
 export async function listConversations(actor: Actor): Promise<ConversationSummary[]> {
+  if (actor.assistant) {
+    const assistant = actor.assistant;
+    const snap = await conversations().orderBy("updatedAt", "desc").limit(300).get();
+    const threads = snap.docs.filter((doc) => parseConversationId(doc.id)?.kind === "at");
+    const trainees = threads.length ? await adminDb.getAll(...threads.map((doc) => adminDb.collection("trainees").doc(String(parseConversationId(doc.id)!.traineeId)))) : [];
+    return threads.flatMap((doc, i) => trainees[i]?.exists && assistantCanAccessTrainee(assistant, trainees[i].data()!)
+      ? [summary(doc.id, doc.data(), parseConversationId(doc.id)!, "admin", "write", { trainee: trainees[i].data()?.name })] : []).sort(byRecent);
+  }
   if (actor.role === "admin") {
     const snap = await conversations().orderBy("updatedAt", "desc").limit(300).get();
     return snap.docs.flatMap((doc) => {
@@ -151,7 +167,7 @@ export async function listConversations(actor: Actor): Promise<ConversationSumma
 }
 
 export async function unreadCount(actor: Actor) {
-  if (actor.role === "admin") {
+  if (actor.role === "admin" && !actor.assistant) {
     const snap = await conversations().where("unread.admin", ">", 0).get();
     return snap.docs.reduce((sum, doc) => sum + Number(doc.data().unread?.admin || 0), 0);
   }
@@ -194,7 +210,8 @@ export async function readThread(opened: Opened, actor: Actor, since?: string | 
       : await ref.collection("messages").orderBy("createdAt", "desc").limit(300).get();
   const messages: ChatMessage[] = (messagesSnap?.docs || []).reverse().map((m) => {
     const data = m.data();
-    return { id: m.id, senderRole: data.senderRole, senderId: data.senderId, senderName: data.senderName, text: data.text, createdAt: data.createdAt };
+    const authorName = actor.role === "admin" && data.senderRole === "admin" && data.authorName ? { authorName: String(data.authorName) } : {};
+    return { id: m.id, senderRole: data.senderRole, senderId: data.senderId, senderName: data.senderName, text: data.text, createdAt: data.createdAt, ...authorName };
   });
   if (doc.exists && opened.access === "write" && Number(doc.data()?.unread?.[actor.role] || 0) > 0)
     await ref.update({ [`unread.${actor.role}`]: 0, [`lastReadAt.${actor.role}`]: new Date().toISOString() });
@@ -229,7 +246,15 @@ export async function sendMessage(opened: Opened, actor: Actor, rawText: unknown
         ...participants(opened.parsed.kind).map((role) => [role, role === actor.role ? 0 : FieldValue.increment(1)]),
       ]),
     }, { merge: true });
-    tx.set(messageRef, { senderRole: message.senderRole, senderId: message.senderId, senderName: message.senderName, text: message.text, createdAt: now });
+    tx.set(messageRef, {
+      senderRole: message.senderRole, senderId: message.senderId, senderName: message.senderName, text: message.text, createdAt: now,
+      // Internal record of who wrote an advisor reply; never shown to the trainee.
+      ...(actor.assistant ? { authorId: actor.assistant.id, authorName: actor.assistant.name, authorRole: "administrative_assistant" } : {}),
+    });
+    if (actor.assistant) tx.create(adminDb.collection("activityLog").doc(), {
+      type: "assistant_message_sent", actorId: actor.assistant.id, actorName: actor.assistant.name, actorRole: "administrative_assistant",
+      traineeId: opened.parsed.traineeId, message: "رد المساعد الإداري في محادثة المرشد الأكاديمي", meta: { conversationId: opened.id }, createdAt: now,
+    });
     return recipients.filter((role) => !Number(unread[role] || 0));
   });
 

@@ -69,3 +69,15 @@
 .ag-preview-bar{display:flex;flex-wrap:wrap;gap:8px 12px;align-items:center;justify-content:space-between;padding:12px 16px;border-bottom:1px solid var(--ag-line,#e3e6f3)}
 .ag-preview-box iframe{flex:1;width:100%;border:0;background:#f4f6fb}
 .ag-preview-box .ag-note{margin:8px 16px 0}
+
+/* Quote requests raised after an intake interview */
+.ag-requests { border-color: #f3c77a; background: #fffaf0; margin-bottom: 14px; }
+.ag-requests h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 4px; }
+.ag-requests h3 span { background: #d97706; color: #fff; border-radius: 999px; font-size: 12px; padding: 1px 9px; }
+.ag-requests .ag-sub { margin: 0 0 10px; color: #6b5a3a; font-size: 13px; }
+.ag-requests ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.ag-requests li { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; background: #fff; border: 1px solid #f0e0bf; border-radius: 12px; padding: 10px 12px; }
+.ag-requests li.is-current { border-color: #0d40fc; box-shadow: 0 0 0 2px #e4ebff; }
+.ag-requests li > div:first-child { display: grid; gap: 2px; min-width: 0; }
+.ag-requests li span, .ag-requests li small { color: #5b6880; font-size: 13px; overflow-wrap: anywhere; }
+.ag-req-actions { display: flex; gap: 8px; flex-wrap: wrap; }

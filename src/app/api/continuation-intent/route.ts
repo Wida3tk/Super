@@ -7,6 +7,7 @@ import {
   shouldReleaseInterviewSeat,
   type ContinuationDecision,
 } from "@/lib/validation/continuation";
+import { applyIntakeDecision, notifyQuoteRequest } from "@/lib/onboarding/intakeServer";
 
 async function sessionUser() {
   const session = (await cookies()).get("__session")?.value;
@@ -43,6 +44,11 @@ export async function POST(req: NextRequest) {
   const traineeDoc = trainees.docs[0];
   if (!traineeDoc) return NextResponse.json({ error: "Trainee account not found" }, { status: 404 });
 
+  // Paid interview requests: the trainee's own decision moves the request on.
+  const intakeSupervisorName = !isSupervisor && traineeDoc.data()?.intake
+    ? String((await adminDb.collection("supervisors").doc(String(booking.supervisorId || "-")).get()).data()?.name || "")
+    : "";
+  let intakeResult: ReturnType<typeof applyIntakeDecision> = null;
   const intentField = isSupervisor ? "supervisorContinuationIntent" : "traineeContinuationIntent";
   const otherField = isSupervisor ? "traineeContinuationIntent" : "supervisorContinuationIntent";
   const now = new Date().toISOString();
@@ -97,6 +103,11 @@ export async function POST(req: NextRequest) {
         onboardingStage: outcome.stage,
         updatedAt: now,
       });
+      if (!isSupervisor) {
+        intakeResult = applyIntakeDecision(transaction, currentTrainee, decision, current.supervisorId, intakeSupervisorName, now);
+        if (intakeResult?.status === "declined")
+          transaction.update(traineeDoc.ref, { onboardingStage: "initial_interview", lifecycleStage: "initial_interview" });
+      }
       if (outcome.bothContinue && !current.continuationCompletedAt) {
         transaction.update(bookingRef, { continuationCompletedAt: now });
         transaction.set(adminDb.collection("notifications").doc(), {
@@ -129,6 +140,8 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: code }, { status: statusByCode[code] });
     throw error;
   }
+  const opened = intakeResult as ReturnType<typeof applyIntakeDecision>;
+  if (opened?.status === "awaiting_quote" && opened.seed) await notifyQuoteRequest(opened.seed);
   const { stage, bothContinue } = result;
   return NextResponse.json({ success: true, stage, bothContinue });
 }

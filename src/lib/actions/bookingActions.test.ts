@@ -1,6 +1,7 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
-const mock = vi.hoisted(() => ({ bookings: [] as any[], trainee: null as any, writes: [] as string[], open: true }));
+const mock = vi.hoisted(() => ({ bookings: [] as any[], trainee: null as any, writes: [] as string[], open: true, intake: false, marked: 0 }));
+vi.mock("@/lib/onboarding/intakeServer", () => ({ intakeBookingAllowed: async () => mock.intake, markIntakeBooked: async () => { mock.marked++; } }));
 vi.mock("@/lib/onboarding/interviewBooking", () => ({ get INITIAL_INTERVIEW_BOOKING_OPEN() { return mock.open; } }));
 vi.mock("server-only", () => ({}));
 vi.mock("next/headers", () => ({ headers: async () => new Map([["x-real-ip", "1.1.1.1"]]) }));
@@ -41,7 +42,7 @@ import { createBooking } from "./bookingActions";
 const payload = { studentName: "متدرب", studentEmail: "t@example.test", studentPhone: "0550000000", supervisorId: "S1", availabilitySlotId: "slot", date: "2099-01-01", time: "10:00", password: "x", bookingType: "initial_interview" } as any;
 const held = (over = {}) => ({ studentEmail: "t@example.test", bookingType: "initial_interview", status: "closed", meetingStatus: "completed", ...over });
 
-beforeEach(() => { mock.bookings = []; mock.trainee = null; mock.writes = []; });
+beforeEach(() => { mock.bookings = []; mock.trainee = null; mock.writes = []; mock.intake = false; mock.marked = 0; });
 
 it("allows a second initial interview after the first one", async () => {
   mock.bookings = [held()];
@@ -70,6 +71,20 @@ it("refuses new initial interviews while booking is paused, but keeps consultati
     expect(await createBooking({ ...payload, bookingType: "initial_interview" } as any)).toMatchObject({ success: false, error: "INTERVIEWS_PAUSED" });
     expect(mock.writes).toEqual([]);
     expect((await createBooking({ ...payload, bookingType: "consultation" } as any)).success).toBe(true);
+  } finally {
+    mock.open = true;
+  }
+});
+
+it("lets a paid interview request book while public booking is paused", async () => {
+  mock.open = false;
+  try {
+    mock.intake = true;
+    expect((await createBooking(payload)).success).toBe(true);
+    expect(mock.marked).toBe(1);
+    mock.intake = false;
+    expect(await createBooking(payload)).toMatchObject({ success: false, error: "INTERVIEWS_PAUSED" });
+    expect(mock.marked).toBe(1);
   } finally {
     mock.open = true;
   }

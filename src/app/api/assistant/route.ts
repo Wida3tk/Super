@@ -6,6 +6,8 @@ import { assistantCanAccessSupervisor, assistantCanAccessTrainee, assistantProfi
 import { AssistantError, assistantAudit, liveAssistant, scopedTrainee } from "@/lib/auth/assistantOperations";
 import { normalizeIdentityEmail, normalizeIdentityPhone } from "@/lib/identity/normalize";
 import { offersSupervision } from "@/lib/admin/accountType";
+import { INTAKE_LABEL, intakeOpen, parseIntakeInput, type Intake } from "@/lib/onboarding/intake";
+import { openIntake } from "@/lib/onboarding/intakeServer";
 export const dynamic = "force-dynamic";
 const emailValid = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 const clean = (value: unknown, max = 200) => typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -35,6 +37,7 @@ export async function GET(req: NextRequest) {
       learnerRequests: learnerRequests.docs.map(d => ({ id: d.id, type: d.data().type || d.data().action || "طلب متدرب", status: d.data().status || "" })),
     }, { headers: { "Cache-Control": "no-store" } });
   }
+  if (req.nextUrl.searchParams.get("intakes") === "1") return NextResponse.json({ intakes: await intakeBoard(user) }, { headers: { "Cache-Control": "no-store" } });
   const after = req.nextUrl.searchParams.get("after") || "", createdAfter = req.nextUrl.searchParams.get("createdAfter") || "";
   if ([after, createdAfter].some(value => value && !validDocumentId(value))) return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
   const regular = user.scope === "all" ? adminDb.collection("trainees") : adminDb.collection("trainees").where("currentSupervisorId", "in", user.supervisorIds);
@@ -51,14 +54,47 @@ export async function GET(req: NextRequest) {
     createdAfter: created && created.docs.length > 50 ? created.docs[49].id : null,
   }, { headers: { "Cache-Control": "no-store" } });
 }
+const OFFER_STEP: Record<string, string> = {
+  quote_sent: "أُرسل العرض، بانتظار قبول المتدرب", trainee_signing: "قبل العرض، بانتظار توقيع المتدرب",
+  supervisor_signing: "وقّع المتدرب، بانتظار توقيع المشرف", payment_pending: "وقّع الطرفان، بانتظار السداد",
+  admin_review: "بانتظار تأكيد السداد", approved: "مدفوع وفُعّلت الخدمة", cancelled: "أُلغي العرض",
+};
+/** Paid interview requests in the assistant's scope and where each one stands, without any amounts. */
+async function intakeBoard(user: NonNullable<Awaited<ReturnType<typeof getAuthenticatedAssistant>>>) {
+  const snap = await adminDb.collection("trainees").where("intake.paid", "==", true).limit(200).get();
+  const rows = snap.docs.filter((d) => assistantCanAccessTrainee(user, d.data()));
+  const offerIds = [...new Set(rows.map((d) => String((d.data().intake as Intake).offerId || "")).filter(Boolean))];
+  const supIds = [...new Set(rows.map((d) => String(d.data().currentSupervisorId || (d.data().intake as Intake).interviewSupervisorId || "")).filter(Boolean))];
+  const [offers, sups] = await Promise.all([
+    offerIds.length ? adminDb.getAll(...offerIds.map((id) => adminDb.collection("supervisionOffers").doc(id))) : [],
+    supIds.length ? adminDb.getAll(...supIds.map((id) => adminDb.collection("supervisors").doc(id))) : [],
+  ]);
+  const offerStatus = new Map(offers.map((d) => [d.id, String(d.data()?.status || "")]));
+  const supName = new Map(sups.map((d) => [d.id, String(d.data()?.name || "")]));
+  return rows.map((d) => {
+    const data = d.data(), intake = data.intake as Intake;
+    const offer = intake.offerId ? offerStatus.get(intake.offerId) || "" : "";
+    const step = intake.status === "activated" ? "مدفوع وفُعّلت الخدمة" : offer && intake.status === "quote_sent" ? OFFER_STEP[offer] || INTAKE_LABEL.quote_sent : INTAKE_LABEL[intake.status] || intake.status;
+    return { id: d.id, name: String(data.name || ""), email: String(data.email || ""), orderRef: intake.orderRef, status: intake.status, step,
+      open: intakeOpen(intake), supervisorName: supName.get(String(data.currentSupervisorId || intake.interviewSupervisorId || "")) || "",
+      createdAt: intake.createdAt, updatedAt: intake.updatedAt };
+  }).sort((a, b) => Number(b.open) - Number(a.open) || String(b.updatedAt).localeCompare(String(a.updatedAt)));
+}
+
 export async function POST(req: NextRequest) {
   const user = await getAuthenticatedAssistant();
   if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const body = await req.json();
-  const allowed: Record<string, string[]> = { create: ["action", "name", "email", "phone", "license", "supervisorId"], phone: ["action", "traineeId", "phone"], request: ["action", "traineeId", "requestType", "proposal", "note"] };
+  const allowed: Record<string, string[]> = { intake: ["action", "name", "email", "phone", "license", "orderRef", "supervisorScope", "supervisorIds", "interviewDone", "interviewSupervisorId", "wantsToContinue"], create: ["action", "name", "email", "phone", "license", "supervisorId"], phone: ["action", "traineeId", "phone"], request: ["action", "traineeId", "requestType", "proposal", "note"] };
   if (!body || typeof body.action !== "string" || !Object.prototype.hasOwnProperty.call(allowed, body.action) || Object.keys(body).some(key => !allowed[body.action].includes(key))) return NextResponse.json({ error: "ACTION_NOT_ALLOWED" }, { status: 403 });
-  if (body.action !== "create" && !validDocumentId(body.traineeId)) return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
+  if (!["create", "intake"].includes(body.action) && !validDocumentId(body.traineeId)) return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
   try {
+    if (body.action === "intake") {
+      const parsed = parseIntakeInput(body);
+      if ("error" in parsed) throw new AssistantError(parsed.error, 400);
+      const result = await openIntake(user, parsed.value);
+      return NextResponse.json({ success: true, id: result.traineeId, status: result.status, attached: result.attached, emailed: result.emailed });
+    }
     if (body.action === "create") {
       const name = clean(body.name), email = normalizeIdentityEmail(body.email), phone = normalizeIdentityPhone(body.phone);
       if (!name || !emailValid(email) || !phone || !["QASP-S", "QBA"].includes(body.license) || !validDocumentId(body.supervisorId) || email === process.env.ADMIN_EMAIL?.trim().toLowerCase() || email === user.email)

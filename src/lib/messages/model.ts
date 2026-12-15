@@ -106,4 +106,6 @@ export interface ChatMessage {
   senderName: string;
   text: string;
   createdAt: string;
+  /** The administration only: who actually wrote an advisor message (the admin or an assistant). */
+  authorName?: string;
 }
