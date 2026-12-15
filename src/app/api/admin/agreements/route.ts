@@ -131,9 +131,26 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ success: true });
   }
 
+  // Finance chose the built-in template for a held agreement: it goes to the trainee for signing now.
+  if (body.action === "send_template") {
+    if (!agreementHeld(offer)) return NextResponse.json({ error: "NOT_HELD", message: "الاتفاقية ليست بانتظار الإرسال." }, { status: 409 });
+    if (offer.agreementFile) return NextResponse.json({ error: "HAS_FILE", message: "للعرض ملف اتفاقية مرفوع؛ احذفه أولًا لاستخدام القالب." }, { status: 409 });
+    const { token, hash } = newToken();
+    const log = [...offer.log, logEntry("agreement_sent", actor, finance.name, meta)];
+    const sent = await adminDb.runTransaction(async (tx) => {
+      const current = { id: offer.id, ...(await tx.get(ref)).data() } as Offer;
+      if (!agreementHeld(current) || current.agreementFile) return false;
+      tx.update(ref, { agreementSentAt: now, traineeTokenHash: hash, log, updatedAt: now });
+      return true;
+    });
+    if (!sent) return NextResponse.json({ error: "NOT_HELD", message: "تغيّرت حالة العرض؛ حدّث الصفحة." }, { status: 409 });
+    await remindTraineeToSign({ ...offer, agreementSentAt: now, log }, token);
+    return NextResponse.json({ success: true, message: "أُرسلت اتفاقية القالب للمتدرب للتوقيع." });
+  }
+
   // A fresh link for whoever is next; the old link stops working.
   if (body.action === "resend") {
-    if (agreementHeld(offer.status)) return NextResponse.json({ error: "HELD", message: "إرسال الاتفاقية للمتدربين موقوف مؤقتًا حتى تُعتمد الصياغة الجديدة." }, { status: 409 });
+    if (agreementHeld(offer)) return NextResponse.json({ error: "HELD", message: "الاتفاقية لم تُرسل بعد: ارفع ملفها أو اختر «إرسال اتفاقية القالب»." }, { status: 409 });
     const { token, hash } = newToken();
     const fresh = { ...offer, log: [...offer.log, logEntry("resent", actor, finance.name, meta)], updatedAt: now };
     if (offer.status === "quote_sent" || offer.status === "trainee_signing") {

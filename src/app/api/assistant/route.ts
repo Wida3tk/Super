@@ -10,7 +10,6 @@ import { INTAKE_LABEL, intakeOpen, parseIntakeInput, type Intake } from "@/lib/o
 import { openIntake } from "@/lib/onboarding/intakeServer";
 import { inviteTrainee, resetTraineePassword } from "@/lib/auth/supervisorInvite";
 import { sendAgreementEmail } from "@/lib/email/emailService";
-import { AGREEMENT_ON_HOLD } from "@/lib/agreements/model";
 import { assistantCompetencyBoard, assistantLinkCandidate } from "@/lib/competency/assistant";
 export const dynamic = "force-dynamic";
 const emailValid = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
@@ -70,7 +69,7 @@ export async function GET(req: NextRequest) {
   }, { headers: { "Cache-Control": "no-store" } });
 }
 const OFFER_STEP: Record<string, string> = {
-  quote_sent: "أُرسل العرض، بانتظار قبول المتدرب", trainee_signing: AGREEMENT_ON_HOLD ? "قبل العرض، الاتفاقية موقوفة مؤقتًا" : "قبل العرض، بانتظار توقيع المتدرب",
+  quote_sent: "أُرسل العرض، بانتظار قبول المتدرب", trainee_signing: "قبل العرض، بانتظار الاتفاقية وتوقيعها",
   supervisor_signing: "وقّع المتدرب، بانتظار توقيع المشرف", payment_pending: "وقّع الطرفان، بانتظار السداد",
   admin_review: "بانتظار تأكيد السداد", approved: "مدفوع وفُعّلت الخدمة", cancelled: "أُلغي العرض",
 };

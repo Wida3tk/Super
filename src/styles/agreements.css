@@ -81,3 +81,10 @@
 .ag-requests li > div:first-child { display: grid; gap: 2px; min-width: 0; }
 .ag-requests li span, .ag-requests li small { color: #5b6880; font-size: 13px; overflow-wrap: anywhere; }
 .ag-req-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.pdf-pages { margin: 14px 0; }
+.pdf-pages .pdf-page { display: block; width: 100%; height: auto; margin: 0 0 12px; border: 1px solid var(--ag-line); border-radius: 10px; background: #fff; box-shadow: 0 6px 18px -14px rgba(15, 23, 42, .4); }
+.ag-step { margin-top: 12px; padding: 12px; border-radius: 12px; background: var(--ag-soft); border: 1px solid var(--ag-line); display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+.ag-step.is-attention { background: #fff8ec; border-color: #f3dfb8; }
+.ag-step p { margin: 4px 0 0; font-size: 13px; }
+.ag-file { position: relative; overflow: hidden; cursor: pointer; }
+.ag-file input { position: absolute; inset: 0; opacity: 0; cursor: pointer; }

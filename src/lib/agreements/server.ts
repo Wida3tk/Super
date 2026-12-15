@@ -1,14 +1,15 @@
 import "server-only";
 
 import crypto from "node:crypto";
-import { adminDb } from "@/lib/firebase/admin";
+import { PDFDocument } from "pdf-lib";
+import { adminDb, adminStorage } from "@/lib/firebase/admin";
 import { sendAgreementEmail } from "@/lib/email/emailService";
 import { saveAgreementPdf } from "@/lib/drive/supervisionDrive";
-import { ADMIN_EMAIL, AGREEMENT_ON_HOLD, agreementHeld, documentNumber, reminderDue, REMINDER_MAX, installmentSchedule, LICENSES, paidTotal, totals, type Installment, type LogEntry, type Offer } from "./model";
+import { ADMIN_EMAIL, AGREEMENT_FILE_MAX, AGREEMENT_ON_HOLD, agreementHeld, type AgreementFile, documentNumber, reminderDue, REMINDER_MAX, installmentSchedule, LICENSES, paidTotal, totals, type Installment, type LogEntry, type Offer } from "./model";
 import { ACCOUNTANTS } from "@/lib/auth/accountantPolicy";
 import { inviteTrainee } from "@/lib/auth/supervisorInvite";
 import { credentialRules } from "@/lib/qaba/compliance";
-import { agreementHeaderFooter, agreementHtml, quoteHtml } from "./templates";
+import { agreementHeaderFooter, agreementHtml, quoteHtml, signaturePageHtml } from "./templates";
 import { htmlToPdf, loadAssets } from "./pdf";
 
 export const offersCol = () => adminDb.collection("supervisionOffers");
@@ -83,12 +84,63 @@ export function fingerprint(o: Offer) {
     agreementNo: o.agreementNo, quoteNo: o.quoteNo, trainee: o.trainee, supervisor: o.supervisor, pricing: o.pricing,
     traineeSignature: o.traineeSignature, traineeSignedAt: o.traineeSignedAt,
     supervisorSignature: o.supervisorSignature, supervisorSignedAt: o.supervisorSignedAt, approvedAt: o.approvedAt,
+    // An uploaded agreement is bound by its file hash; template offers keep their earlier fingerprint.
+    ...(o.agreementFile ? { agreementFileSha256: o.agreementFile.sha256 } : {}),
   };
   return crypto.createHash("sha256").update(JSON.stringify(core)).digest("hex");
 }
 
 export const renderQuotePdf = (o: Offer) => htmlToPdf(quoteHtml(o, loadAssets()));
-export const renderAgreementPdf = (o: Offer) => htmlToPdf(agreementHtml(o, loadAssets()), agreementHeaderFooter(loadAssets()));
+export async function renderAgreementPdf(o: Offer) {
+  if (!o.agreementFile) return htmlToPdf(agreementHtml(o, loadAssets()), agreementHeaderFooter(loadAssets()));
+  // An uploaded agreement: the file as finance uploaded it, then the signature page with the running header and footer.
+  const [original, signatures] = await Promise.all([readAgreementFile(o.agreementFile), htmlToPdf(signaturePageHtml(o, loadAssets()), signaturePageChrome())]);
+  const merged = await PDFDocument.load(original, { ignoreEncryption: true });
+  const extra = await PDFDocument.load(signatures);
+  for (const page of await merged.copyPages(extra, extra.getPageIndices())) merged.addPage(page);
+  merged.setTitle(`اتفاقية خدمة الإشراف ${o.agreementNo}`);
+  return merged.save();
+}
+
+/** The agreement's running header and footer, without page numbers that would count only the appended pages. */
+function signaturePageChrome() {
+  const chrome = agreementHeaderFooter(loadAssets());
+  return { ...chrome, footer: chrome.footer.replace(/<span><span class="pageNumber"><\/span> \/ <span class="totalPages"><\/span><\/span>/, "") };
+}
+
+// ---- Agreement files uploaded by finance ----------------------------------------------------
+
+const agreementFilePath = (offerId: string) => `supervision-agreements/${offerId}/${crypto.randomUUID()}.pdf`;
+
+/** Checks an upload is a readable PDF, so a signer never gets a broken document. Returns the page count. */
+export async function checkAgreementPdf(bytes: Uint8Array) {
+  if (bytes.length < 100 || bytes.length > AGREEMENT_FILE_MAX) return null;
+  if (Buffer.from(bytes.subarray(0, 1024)).toString("latin1").indexOf("%PDF-") < 0) return null;
+  try {
+    const doc = await PDFDocument.load(bytes, { ignoreEncryption: true });
+    return doc.getPageCount() > 0 ? doc.getPageCount() : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function storeAgreementFile(offerId: string, bytes: Uint8Array, name: string, by: string): Promise<AgreementFile> {
+  const path = agreementFilePath(offerId);
+  await adminStorage.bucket().file(path).save(Buffer.from(bytes), { contentType: "application/pdf", resumable: false, metadata: { metadata: { offerId } } });
+  return { path, name: name.slice(0, 200), size: bytes.length, sha256: crypto.createHash("sha256").update(bytes).digest("hex"), uploadedAt: new Date().toISOString(), uploadedBy: by };
+}
+
+export async function readAgreementFile(file: AgreementFile) {
+  const [buffer] = await adminStorage.bucket().file(file.path).download();
+  if (crypto.createHash("sha256").update(buffer).digest("hex") !== file.sha256) throw new Error("agreement file changed in storage");
+  return new Uint8Array(buffer);
+}
+
+/** Old files are kept only while nothing references them: called after a replace or remove. */
+export async function deleteAgreementFile(file?: AgreementFile | null) {
+  if (!file) return;
+  try { await adminStorage.bucket().file(file.path).delete(); } catch (e) { console.error("[agreements] delete file", e); }
+}
 export const quoteFileName = (o: Offer) => `عرض سعر خدمة الإشراف - ${o.trainee.name} - ${o.quoteNo}.pdf`;
 export const agreementFileName = (o: Offer) => `اتفاقية خدمة الإشراف - ${o.trainee.name} & ${o.supervisor.name} - ${o.agreementNo}.pdf`;
 const attach = (name: string, pdf: Uint8Array) => ({ filename: name, content: Buffer.from(pdf).toString("base64") });
@@ -125,7 +177,7 @@ export async function notifyQuoteSent(o: Offer, token: string) {
     paragraphs: [
       `جهّزنا لك عرض سعر خدمة الإشراف لرخصة ${LICENSES[o.pricing.license].label}.`,
       `القسط الشهري ${t.monthly.toLocaleString("en-US")} ر.س على ${o.pricing.months} شهرًا، شاملًا الضريبة.`,
-      AGREEMENT_ON_HOLD
+      AGREEMENT_ON_HOLD && !o.agreementFile
         ? "اطّلع على العرض ووقّع موافقتك عليه، وبعدها نرسل لك اتفاقية الإشراف للتوقيع."
         : "اطّلع على العرض ووقّع موافقتك عليه، وبعدها تظهر لك اتفاقية الإشراف للتوقيع في نفس الصفحة.",
     ],
@@ -134,6 +186,7 @@ export async function notifyQuoteSent(o: Offer, token: string) {
 }
 
 export async function afterQuoteAccepted(o: Offer, token: string) {
+  const held = agreementHeld(o);
   const pdf = await renderQuotePdf(o);
   await toDrive(o, "quote", pdf);
   await safeMail("quote accepted", () =>
@@ -141,17 +194,18 @@ export async function afterQuoteAccepted(o: Offer, token: string) {
       to: o.trainee.email,
       subject: `نسخة من عرض السعر الموقّع | ${o.quoteNo}`,
       title: "شكرًا لموافقتك على العرض",
-      paragraphs: ["نرفق لك نسخة من عرض السعر الموقّع.", AGREEMENT_ON_HOLD ? "الخطوة التالية: نرسل لك اتفاقية الإشراف للتوقيع قريبًا." : "الخطوة التالية: توقيع اتفاقية الإشراف من نفس الرابط."],
-      ...(AGREEMENT_ON_HOLD ? {} : { button: { label: "وقّع الاتفاقية", url: signLink(token) } }),
+      paragraphs: ["نرفق لك نسخة من عرض السعر الموقّع.", held ? "الخطوة التالية: نرسل لك اتفاقية الإشراف للتوقيع قريبًا." : "الخطوة التالية: توقيع اتفاقية الإشراف من نفس الرابط."],
+      ...(held ? {} : { button: { label: "وقّع الاتفاقية", url: signLink(token) } }),
       attachments: [attach(quoteFileName(o), pdf)],
     }),
   );
+  const to = held ? await financeEmails() : ADMIN_EMAIL;
   await safeMail("quote accepted admin", () =>
     sendAgreementEmail({
-      to: ADMIN_EMAIL,
+      to,
       subject: `وافق ${o.trainee.name} على عرض السعر | ${o.quoteNo}`,
       title: "موافقة على عرض سعر",
-      paragraphs: [`${o.trainee.name} (${o.trainee.email}) وافق على عرض السعر ${o.quoteNo} مع ${o.supervisor.name}.`, AGREEMENT_ON_HOLD ? "إرسال الاتفاقية للمتدربين موقوف مؤقتًا؛ أرسلها له من «إعادة الإرسال» بعد استئنافه." : "الاتفاقية الآن بانتظار توقيعه."],
+      paragraphs: [`${o.trainee.name} (${o.trainee.email}) وافق على عرض السعر ${o.quoteNo} مع ${o.supervisor.name}.`, held ? "الاتفاقية بانتظاركم: ارفع ملف اتفاقيته من صفحة الاتفاقيات، أو اختر «إرسال اتفاقية القالب»." : "الاتفاقية الآن بانتظار توقيعه."],
       button: { label: "فتح الاتفاقيات", url: adminLink() },
       attachments: [attach(quoteFileName(o), pdf)],
     }),
@@ -401,7 +455,7 @@ export async function runAgreementReminders(now = new Date()) {
   let sent = 0;
   for (const doc of snap.docs) {
     const offer = { id: doc.id, ...doc.data() } as Offer;
-    if (agreementHeld(offer.status)) continue;
+    if (agreementHeld(offer)) continue;
     const due = reminderDue(offer, now);
     if (!due) continue;
     const { token, hash } = newToken();

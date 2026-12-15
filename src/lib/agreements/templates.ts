@@ -94,28 +94,7 @@ function sigBox(title: string, name: string, image?: string, at?: string) {
   return `<div class="sb"><h4>${title}</h4>${image ? `<img src="${image}" alt="">` : `<div class="wait">بانتظار التوقيع</div>`}<b>${esc(name)}</b><small>${at ? `وقّع في ${esc(dateTime(at))}` : ""}</small></div>`;
 }
 
-/** The agreement body. `screen` adds an inline logo header (the PDF uses a running header instead). */
-export function agreementHtml(o: Offer, a: Assets, opts: { screen?: boolean } = {}) {
-  const lic = LICENSES[o.pricing.license];
-  const months = o.pricing.months;
-  const issued = o.quoteAcceptedAt || o.createdAt;
-  const supHours = lic.perMonth ? o.pricing.hours * months : o.pricing.hours;
-  const intro = lic.perMonth
-    ? `نظرًا لرغبة (المتدرب) في الحصول على خدمات إشراف مهني بواقع ${o.pricing.hours} ساعة إشراف شهريًا مع المشرف وفقا لسياسة بورد QABA`
-    : `نظرًا لرغبة (المتدرب) في الحصول على خدمات إشراف مهني لتغطية متطلبات الإشراف البالغة ${lic.fieldHours} ساعة، ${supHours} ساعة منها مع المشرف لتغطية متطلبات الإشراف البالغة 5% وفقا لسياسة بورد QABA`;
-  const stampBox = o.approvedAt
-    ? `<div class="sb st"><h4>اعتماد منصة سلوكيرا</h4><img class="stamp" src="${a.stamp}" alt=""><small>اعتُمدت في ${esc(dateTime(o.approvedAt))}</small></div>`
-    : `<div class="sb st"><h4>اعتماد منصة سلوكيرا</h4><div class="wait">بانتظار الاعتماد</div></div>`;
-  const log = o.log
-    .filter((l) => PUBLIC_LOG_EVENTS.includes(l.e))
-    .map((l) => {
-      // Admin actions carry no internal account, device or network details.
-      const admin = l.e === "created" || l.e === "approved";
-      return `<tr><td>${esc(dateTime(l.at))}</td><td>${esc(LOG_LABEL[l.e] || l.e)}</td><td>${admin ? "منصة سلوكيرا" : `${esc(l.who)}<br>${L(l.by)}`}</td><td>${admin ? "" : `${L(l.ua || "")}${l.ip ? `<br>${L(l.ip)}` : ""}`}</td></tr>`;
-    })
-    .join("");
-  return `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
-${a.fontCss}
+const agreementCss = (a: Assets) => `${a.fontCss}
 @page{size:A4;margin:30mm 18mm 22mm}
 body{margin:0;font-family:P,sans-serif;color:#16182b;font-size:12.5px;line-height:1.95;text-align:justify;background:#fff}
 .screen{max-width:178mm;margin:auto;padding:20px 16px 40px}.screen .lg{height:46px;display:block;margin-bottom:12px}
@@ -130,7 +109,57 @@ p{margin:0 0 6px}ol{margin:0 0 6px;padding-right:22px}li{margin:0 0 3px;padding-
 .log{break-before:page}.log table{width:100%;border-collapse:collapse;font-size:11px;line-height:1.6}.log td,.log th{border-bottom:1px solid #e3e6f3;padding:7px 5px;text-align:right;vertical-align:top}.log th{color:#62667e;font-weight:400}
 .m{color:#62667e;font-size:10.5px}
 @media screen and (max-width:640px){.sigs{grid-template-columns:1fr}}
-</style></head><body>${opts.screen ? `<div class="screen"><img class="lg" src="${a.logo}" alt="سلوكيرا">` : ""}
+`;
+
+function signaturesBlock(o: Offer, a: Assets) {
+  const stampBox = o.approvedAt
+    ? `<div class="sb st"><h4>اعتماد منصة سلوكيرا</h4><img class="stamp" src="${a.stamp}" alt=""><small>اعتُمدت في ${esc(dateTime(o.approvedAt))}</small></div>`
+    : `<div class="sb st"><h4>اعتماد منصة سلوكيرا</h4><div class="wait">بانتظار الاعتماد</div></div>`;
+  return `<div class="sigs">${sigBox("المتدرب", o.trainee.name, o.traineeSignature, o.traineeSignedAt)}${sigBox("المشرف", o.supervisor.name, o.supervisorSignature, o.supervisorSignedAt)}${stampBox}</div>`;
+}
+
+function signingLog(o: Offer) {
+  const log = o.log
+    .filter((l) => PUBLIC_LOG_EVENTS.includes(l.e))
+    .map((l) => {
+      // Admin actions carry no internal account, device or network details.
+      const admin = l.e === "created" || l.e === "approved";
+      return `<tr><td>${esc(dateTime(l.at))}</td><td>${esc(LOG_LABEL[l.e] || l.e)}</td><td>${admin ? "منصة سلوكيرا" : `${esc(l.who)}<br>${L(l.by)}`}</td><td>${admin ? "" : `${L(l.ua || "")}${l.ip ? `<br>${L(l.ip)}` : ""}`}</td></tr>`;
+    })
+    .join("");
+  return `<section class="log"><h2>سجل التوقيع</h2><p class="m">رقم الاتفاقية ${L(o.agreementNo)}${o.fingerprint ? ` · بصمة المستند ${L("sha256: " + o.fingerprint.slice(0, 16) + "…")}` : ""}</p>
+<table><tr><th>التاريخ والوقت</th><th>الإجراء</th><th>بواسطة</th><th>الجهاز</th></tr>${log}</table>
+<p class="m">وُقّعت هذه الاتفاقية إلكترونيًا عبر منصة الإشراف في سلوكيرا. يُسجَّل كل إجراء بوقته وصاحبه وجهازه، وأي تعديل على المستند بعد الاعتماد يغيّر بصمته.</p></section>`;
+}
+
+/**
+ * The last page of an agreement uploaded by finance: the same signature boxes, stamp and signing log
+ * as the built-in template, so the signed copy reads like one made from it.
+ */
+export function signaturePageHtml(o: Offer, a: Assets) {
+  return `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><style>
+${agreementCss(a)}
+</style></head><body>
+<h1>توقيعات اتفاقية خدمة الإشراف</h1>
+<div class="docmeta">رقم الاتفاقية ${L(o.agreementNo)} · ${esc(o.trainee.name)} و${esc(o.supervisor.name)}</div>
+<p>يقرّ الموقّعون أدناه بالاطلاع على اتفاقية خدمة الإشراف المرفقة في الصفحات السابقة والموافقة على جميع ما ورد فيها، وأن التوقيع الإلكتروني ملزم.</p>
+<p class="c"><b>والله ولي التوفيق،،</b></p>
+${signaturesBlock(o, a)}
+${signingLog(o)}
+</body></html>`;
+}
+
+/** The agreement body. `screen` adds an inline logo header (the PDF uses a running header instead). */
+export function agreementHtml(o: Offer, a: Assets, opts: { screen?: boolean } = {}) {
+  const lic = LICENSES[o.pricing.license];
+  const months = o.pricing.months;
+  const issued = o.quoteAcceptedAt || o.createdAt;
+  const supHours = lic.perMonth ? o.pricing.hours * months : o.pricing.hours;
+  const intro = lic.perMonth
+    ? `نظرًا لرغبة (المتدرب) في الحصول على خدمات إشراف مهني بواقع ${o.pricing.hours} ساعة إشراف شهريًا مع المشرف وفقا لسياسة بورد QABA`
+    : `نظرًا لرغبة (المتدرب) في الحصول على خدمات إشراف مهني لتغطية متطلبات الإشراف البالغة ${lic.fieldHours} ساعة، ${supHours} ساعة منها مع المشرف لتغطية متطلبات الإشراف البالغة 5% وفقا لسياسة بورد QABA`;
+  return `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>
+${agreementCss(a)}</style></head><body>${opts.screen ? `<div class="screen"><img class="lg" src="${a.logo}" alt="سلوكيرا">` : ""}
 <h1>اتفاقية خدمة الإشراف</h1>
 <div class="docmeta">رقم الاتفاقية ${L(o.agreementNo)}</div>
 <p>بعون من الله تم إبرام هذا العقد في تاريخ ${L(slashDate(issued))} بين كلًا من:</p>
@@ -205,10 +234,8 @@ p{margin:0 0 6px}ol{margin:0 0 6px;padding-right:22px}li{margin:0 0 3px;padding-
 <h2>البند السادس: مدة الاتفاقية</h2>
 <p>تصبح هذه الاتفاقية سارية اعتبارًا من تاريخ العقد وتظل سارية حتى انتهاء ساعات الإشراف المتفق عليها بين الطرفين أو عندما ينهي أي من الطرفين هذه الاتفاقية من خلال تقديم إشعار كتابي مسبق قبل 30 يومًا إلى الطرف الآخر بفسخ الاتفاقية.</p>
 <p class="c"><b>والله ولي التوفيق،،</b></p>
-<div class="sigs">${sigBox("المتدرب", o.trainee.name, o.traineeSignature, o.traineeSignedAt)}${sigBox("المشرف", o.supervisor.name, o.supervisorSignature, o.supervisorSignedAt)}${stampBox}</div>
-${opts.screen ? "" : `<section class="log"><h2>سجل التوقيع</h2><p class="m">رقم الاتفاقية ${L(o.agreementNo)}${o.fingerprint ? ` · بصمة المستند ${L("sha256: " + o.fingerprint.slice(0, 16) + "…")}` : ""}</p>
-<table><tr><th>التاريخ والوقت</th><th>الإجراء</th><th>بواسطة</th><th>الجهاز</th></tr>${log}</table>
-<p class="m">وُقّعت هذه الاتفاقية إلكترونيًا عبر منصة الإشراف في سلوكيرا. يُسجَّل كل إجراء بوقته وصاحبه وجهازه، وأي تعديل على المستند بعد الاعتماد يغيّر بصمته.</p></section>`}
+${signaturesBlock(o, a)}
+${opts.screen ? "" : signingLog(o)}
 ${opts.screen ? "</div>" : ""}</body></html>`;
 }
 
