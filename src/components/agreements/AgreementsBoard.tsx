@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  agreementHeld, DEFAULT_COMMISSION, isOverdue, LICENSES, LOG_LABEL, STATUS_LABEL, suggestedClientRate, supervisorHourlyRate, TIER_LABEL, totals,
+  agreementEditable, agreementHeld, DEFAULT_COMMISSION, isOverdue, LICENSES, LOG_LABEL, STATUS_LABEL, suggestedClientRate, supervisorHourlyRate, TIER_LABEL, totals,
   type Installment, type Offer, type OfferStatus, type SupervisorTier, type TraineeLicense,
 } from "@/lib/agreements/model";
 import "@/styles/agreements.css";
@@ -234,7 +234,7 @@ export default function AgreementsBoard() {
             <article key={o.id} className="ag-card">
               <div className="ag-item">
                 <div>
-                  <h4>{o.trainee.name} <span className={`ag-pill ${pill}`}>{agreementHeld(o.status) ? "قبل العرض، الاتفاقية موقوفة مؤقتًا" : STATUS_LABEL[o.status]}</span></h4>
+                  <h4>{o.trainee.name} <span className={`ag-pill ${pill}`}>{agreementHeld(o) ? "قبل العرض، بانتظار إرسال الاتفاقية" : STATUS_LABEL[o.status]}</span></h4>
                   <p>{o.quoteNo} · {LICENSES[o.pricing.license].label} · المشرف {o.supervisor.name} · {money(tt.monthly)} ر.س شهريًا × {o.pricing.months} · الإجمالي {money(tt.total)} ر.س</p>
                   <p dir="ltr" style={{ textAlign: "right" }}>{o.trainee.email} · {o.trainee.phone}</p>
                   {o.driveError && <p style={{ color: "#a61d1d" }}>تعذّر الحفظ في Google Drive.</p>}
@@ -243,13 +243,14 @@ export default function AgreementsBoard() {
                 </div>
                 <div className="ag-actions" style={{ marginTop: 0 }}>
                   <a className="ag-btn" href={`/api/admin/agreements/pdf?id=${o.id}&kind=quote`} target="_blank" rel="noreferrer">عرض السعر</a>
-                  {o.status !== "quote_sent" && <a className="ag-btn" href={`/api/admin/agreements/pdf?id=${o.id}&kind=agreement`} target="_blank" rel="noreferrer">الاتفاقية</a>}
+                  {(o.status !== "quote_sent" || o.agreementFile) && !agreementHeld(o) && <a className="ag-btn" href={`/api/admin/agreements/pdf?id=${o.id}&kind=agreement`} target="_blank" rel="noreferrer">الاتفاقية</a>}
                   {o.status === "admin_review" && isAdmin && <button type="button" className="ag-btn is-primary" disabled={!!busy} onClick={() => confirm("اعتماد الاتفاقية بختم سلوكيرا وإرسال النسخ النهائية للمتدرب والمشرف والإدارة؟") && post({ action: "approve", id: o.id }, o.id, "اعتُمدت الاتفاقية وأُرسلت النسخ.")}>{busy === o.id ? "جارٍ الاعتماد…" : "اختم واعتمد"}</button>}
-                  {!["approved", "cancelled"].includes(o.status) && !agreementHeld(o.status) && <button type="button" className="ag-btn" disabled={!!busy} onClick={() => post({ action: "resend", id: o.id }, o.id, "أُعيد إرسال الرابط.")}>إعادة الإرسال</button>}
+                  {!["approved", "cancelled"].includes(o.status) && !agreementHeld(o) && <button type="button" className="ag-btn" disabled={!!busy} onClick={() => post({ action: "resend", id: o.id }, o.id, "أُعيد إرسال الرابط.")}>إعادة الإرسال</button>}
                   {o.driveError && <button type="button" className="ag-btn" disabled={!!busy} onClick={() => post({ action: "retry_drive", id: o.id }, o.id, "حُفظ في Google Drive.")}>أعد الحفظ في الدرايف</button>}
                   {!["approved", "cancelled"].includes(o.status) && <button type="button" className="ag-btn is-danger" disabled={!!busy} onClick={() => { const reason = prompt("سبب الإلغاء (اختياري):"); if (reason !== null) void post({ action: "cancel", id: o.id, reason }, o.id, "أُلغي العرض."); }}>إلغاء</button>}
                 </div>
               </div>
+              {agreementEditable(o) && <AgreementFileStep offer={o} busy={busy} post={post} setBusy={setBusy} setMsg={setMsg} reload={load} />}
               {o.status === "payment_pending" && <PaymentStep offer={o} today={today} busy={busy} post={post} />}
               {plan && <InstallmentsTable offer={o} plan={plan} today={today} busy={busy} post={post} />}
               <ul className="ag-log">
@@ -334,5 +335,62 @@ function InstallmentsTable({ offer, plan, today, busy, post }: { offer: Row; pla
         })}
       </div>
     </details>
+  );
+}
+
+/**
+ * Before anyone signs: finance uploads the trainee's own agreement as a PDF, or sends the built-in template.
+ * An uploaded file reaches the trainee for signing as soon as the quote is accepted.
+ */
+function AgreementFileStep({ offer: o, busy, post, setBusy, setMsg, reload }: {
+  offer: Row; busy: string; post: Post;
+  setBusy: (v: string) => void; setMsg: (m: { ok: boolean; text: string } | null) => void; reload: () => Promise<void>;
+}) {
+  const held = agreementHeld(o);
+  const key = `file-${o.id}`;
+  const upload = async (file: File | undefined) => {
+    if (!file) return;
+    if (!/\.pdf$/i.test(file.name) && file.type !== "application/pdf") return setMsg({ ok: false, text: "ارفع الاتفاقية بصيغة PDF. من Word: ملف ← حفظ باسم ← PDF." });
+    if (file.size > 4 * 1024 * 1024) return setMsg({ ok: false, text: "حجم الملف أكبر من 4MB. صدّر الـ PDF بحجم أصغر ثم ارفعه." });
+    if (o.status === "trainee_signing" && !confirm(`رفع الاتفاقية وإرسالها الآن إلى ${o.trainee.name} للتوقيع؟`)) return;
+    setBusy(key); setMsg(null);
+    const form = new FormData(); form.set("id", o.id); form.set("file", file);
+    const res = await fetch("/api/admin/agreements/file", { method: "POST", body: form });
+    const data = await res.json().catch(() => ({}));
+    setBusy("");
+    if (!res.ok) return setMsg({ ok: false, text: data.message || "تعذّر رفع الملف." });
+    setMsg({ ok: !data.warning, text: data.warning || data.message });
+    await reload();
+  };
+  const remove = async () => {
+    if (!confirm(o.status === "trainee_signing" ? "حذف ملف الاتفاقية؟ يتوقف رابط المتدرب الحالي حتى ترفع ملفًا جديدًا أو ترسل القالب." : "حذف ملف الاتفاقية المرفوع؟")) return;
+    setBusy(key); setMsg(null);
+    const res = await fetch(`/api/admin/agreements/file?id=${encodeURIComponent(o.id)}`, { method: "DELETE" });
+    const data = await res.json().catch(() => ({}));
+    setBusy("");
+    setMsg({ ok: res.ok, text: data.message || (res.ok ? "حُذف الملف." : "تعذّر الحذف.") });
+    await reload();
+  };
+  const picker = (label: string, primary: boolean) => (
+    <label className={`ag-btn ${primary ? "is-primary" : ""} ag-file`} aria-disabled={!!busy}>
+      {busy === key ? "جارٍ الرفع…" : label}
+      <input type="file" accept="application/pdf,.pdf" disabled={!!busy} onChange={(e) => { void upload(e.target.files?.[0]); e.target.value = ""; }} />
+    </label>
+  );
+  return (
+    <div className={`ag-step ${held ? "is-attention" : ""}`}>
+      <div>
+        <b>ملف الاتفاقية</b>
+        {o.agreementFile
+          ? <p>مرفوع: {o.agreementFile.name} · {(o.agreementFile.size / 1024 / 1024).toFixed(1)}MB · {when(o.agreementFile.uploadedAt)}. {o.status === "quote_sent" ? "يصل المتدرب للتوقيع بعد موافقته على العرض." : "أُرسل للمتدرب للتوقيع."}</p>
+          : held
+            ? <p>وافق المتدرب على العرض، والاتفاقية بانتظاركم: ارفع ملف اتفاقيته بصيغة PDF، أو أرسل اتفاقية القالب.</p>
+            : <p>يمكنك رفع ملف اتفاقية خاص بهذا المتدرب بصيغة PDF بدل القالب، قبل توقيعه.</p>}
+      </div>
+      <div className="ag-actions" style={{ marginTop: 0 }}>
+        {o.agreementFile ? <>{picker("استبدال الملف", false)}<button type="button" className="ag-btn is-danger" disabled={!!busy} onClick={() => void remove()}>حذف الملف</button></> : picker("رفع ملف الاتفاقية", held)}
+        {held && !o.agreementFile && <button type="button" className="ag-btn" disabled={!!busy} onClick={() => confirm(`إرسال اتفاقية القالب إلى ${o.trainee.name} للتوقيع؟`) && post({ action: "send_template", id: o.id }, o.id, "أُرسلت الاتفاقية.")}>إرسال اتفاقية القالب</button>}
+      </div>
+    </div>
   );
 }

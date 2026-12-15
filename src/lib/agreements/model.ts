@@ -126,13 +126,15 @@ export function nextActor(status: OfferStatus): "trainee" | "supervisor" | "admi
 }
 
 /**
- * Temporary hold while the agreement wording is being revised: trainees still accept the quote,
- * but the agreement is not shown, sent or reminded until this is switched back to false.
- * Offers accepted meanwhile wait in "trainee_signing"; send each one with «إعادة الإرسال» after resuming.
+ * While true, the agreement is not sent automatically after the quote is accepted: finance either
+ * uploads the trainee's agreement file or chooses to send the built-in template, case by case.
+ * An offer that already has an uploaded file is released as soon as the quote is accepted.
  */
 export const AGREEMENT_ON_HOLD = true;
-/** The trainee is at the agreement step while it is on hold. */
-export const agreementHeld = (status: OfferStatus) => AGREEMENT_ON_HOLD && status === "trainee_signing";
+/** The trainee is at the agreement step, waiting for finance to release it. */
+export const agreementHeld = (o: Pick<Offer, "status" | "agreementSentAt">) => AGREEMENT_ON_HOLD && o.status === "trainee_signing" && !o.agreementSentAt;
+/** Finance may still upload, replace or remove the agreement file: nobody has signed it yet. */
+export const agreementEditable = (o: Pick<Offer, "status">) => o.status === "quote_sent" || o.status === "trainee_signing";
 
 export const NEXT_STATUS: Partial<Record<OfferStatus, OfferStatus>> = {
   quote_sent: "trainee_signing",
@@ -178,6 +180,10 @@ export type Offer = {
   approvedAt?: string;
   approvedBy?: string;
   fingerprint?: string;
+  /** A per-trainee agreement file uploaded by finance, signed instead of the built-in template. */
+  agreementFile?: AgreementFile;
+  /** When the agreement was released to the trainee while the template is on hold. */
+  agreementSentAt?: string;
   driveQuoteFileId?: string;
   driveAgreementFileId?: string;
   driveError?: string;
@@ -196,6 +202,10 @@ export type Offer = {
   provisionNote?: string;
   log: LogEntry[];
 };
+
+export type AgreementFile = { path: string; name: string; size: number; sha256: string; uploadedAt: string; uploadedBy: string };
+/** Largest agreement file finance may upload. */
+export const AGREEMENT_FILE_MAX = 4 * 1024 * 1024; // under the hosting request limit (4.5MB)
 
 export type InstallmentStatus = "due" | "paid" | "cancelled";
 export type Installment = { id: string; title: string; amount: number; dueDate: string; status: InstallmentStatus; paidAt?: string; paymentLink?: string; paymentLinkSentAt?: string; reference?: string };
@@ -259,6 +269,9 @@ export const LOG_LABEL: Record<string, string> = {
   resent: "أعاد إرسال الرابط",
   auto_reminder: "أُرسل تذكير تلقائي",
   cancelled: "ألغى العرض",
+  agreement_uploaded: "رفع ملف الاتفاقية",
+  agreement_file_removed: "حذف ملف الاتفاقية المرفوع",
+  agreement_sent: "أرسل الاتفاقية للمتدرب",
 };
 
 /** Automatic reminders: the first after this many days of waiting, then at this interval. */

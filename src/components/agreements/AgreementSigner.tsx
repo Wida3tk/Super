@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import SignaturePad from "./SignaturePad";
+import PdfPages from "./PdfPages";
 import "@/styles/agreements.css";
 
 type View = {
@@ -15,6 +16,9 @@ type View = {
   html: string;
   hasQuote: boolean;
   paymentLink: string;
+  /** An agreement uploaded by finance: shown as its PDF and signed by its hash. */
+  uploaded?: boolean;
+  fileSha?: string;
 };
 
 const TRAINEE_STEPS = ["عرض السعر", "توقيع الاتفاقية", "توقيع المشرف", "السداد"];
@@ -43,7 +47,7 @@ export default function AgreementSigner({ token }: { token: string }) {
     const res = await fetch("/api/agreements", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ t: token, action: view.step === "accept_quote" ? "accept_quote" : "sign", signature, agree, nationalId }),
+      body: JSON.stringify({ t: token, action: view.step === "accept_quote" ? "accept_quote" : "sign", signature, agree, nationalId, fileSha: view.fileSha || "" }),
     });
     const data = await res.json().catch(() => ({}));
     setBusy(false);
@@ -97,6 +101,7 @@ export default function AgreementSigner({ token }: { token: string }) {
           </section>
         )}
 
+        {view.uploaded && <PdfPages url={pdfLink("document")} title="اتفاقية خدمة الإشراف" />}
         {view.html && <iframe className="as-doc" title={view.step === "accept_quote" ? "عرض السعر" : "اتفاقية خدمة الإشراف"} srcDoc={view.html} sandbox="" />}
 
         {(view.step === "waiting" || view.step === "done" || view.step === "pay") && (

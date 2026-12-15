@@ -118,10 +118,16 @@ describe("automatic signing reminders", () => {
   });
 });
 
-import { AGREEMENT_ON_HOLD, agreementHeld } from "./model";
+import { AGREEMENT_ON_HOLD, agreementEditable, agreementHeld } from "./model";
 describe("agreement hold", () => {
-  it("holds only the trainee agreement step, and only while switched on", () => {
-    expect(agreementHeld("trainee_signing")).toBe(AGREEMENT_ON_HOLD);
-    for (const s of ["quote_sent", "supervisor_signing", "payment_pending", "approved"] as const) expect(agreementHeld(s)).toBe(false);
+  it("holds only the unreleased trainee agreement step, and only while switched on", () => {
+    expect(agreementHeld({ status: "trainee_signing" })).toBe(AGREEMENT_ON_HOLD);
+    expect(agreementHeld({ status: "trainee_signing", agreementSentAt: "2026-12-15T10:00:00Z" })).toBe(false);
+    for (const status of ["quote_sent", "supervisor_signing", "payment_pending", "approved"] as const) expect(agreementHeld({ status })).toBe(false);
+  });
+  it("lets finance change the file only before anyone signs it", () => {
+    expect(agreementEditable({ status: "quote_sent" })).toBe(true);
+    expect(agreementEditable({ status: "trainee_signing" })).toBe(true);
+    for (const status of ["supervisor_signing", "payment_pending", "admin_review", "approved", "cancelled"] as const) expect(agreementEditable({ status })).toBe(false);
   });
 });

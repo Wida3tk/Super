@@ -17,7 +17,7 @@ function view(o: Offer, role: "trainee" | "supervisor") {
   const assets = loadAssets();
   let step: "accept_quote" | "sign" | "pay" | "waiting" | "held" | "done" | "expired" | "cancelled" = "waiting";
   if (o.status === "cancelled") step = "cancelled";
-  else if (role === "trainee" && agreementHeld(o.status)) step = "held";
+  else if (role === "trainee" && agreementHeld(o)) step = "held";
   else if (o.status === "approved") step = "done";
   else if (role === "trainee" && o.status === "quote_sent") step = o.validUntil < today() ? "expired" : "accept_quote";
   else if (role === "trainee" && o.status === "payment_pending") step = "pay";
@@ -27,7 +27,10 @@ function view(o: Offer, role: "trainee" | "supervisor") {
     role, step, status: o.status, statusLabel: STATUS_LABEL[o.status],
     name: role === "trainee" ? o.trainee.name : o.supervisor.name,
     quoteNo: o.quoteNo, agreementNo: o.agreementNo,
-    html: step === "cancelled" || step === "expired" || step === "held" ? "" : showQuote ? quoteHtml(o, assets) : agreementHtml(o, assets, { screen: true }),
+    // An uploaded agreement is shown as its own PDF (documentUrl) instead of the template HTML.
+    html: step === "cancelled" || step === "expired" || step === "held" || (!showQuote && o.agreementFile) ? "" : showQuote ? quoteHtml(o, assets) : agreementHtml(o, assets, { screen: true }),
+    fileSha: o.agreementFile?.sha256 || "",
+    uploaded: !showQuote && !!o.agreementFile && !["cancelled", "expired", "held"].includes(step),
     hasQuote: role === "trainee" && !!o.quoteAcceptedAt,
     paymentLink: step === "pay" ? o.paymentLink || "" : "",
   };
@@ -65,11 +68,15 @@ export async function POST(req: NextRequest) {
     if (role === "trainee" && o.status === "quote_sent" && body.action === "accept_quote") {
       if (o.validUntil < today()) return { error: "EXPIRED" };
       if (!validNationalId(nationalId)) return { error: "NATIONAL_ID" };
-      const next: Offer = { ...o, status: NEXT_STATUS.quote_sent!, quoteAcceptedAt: now, quoteSignature: body.signature, trainee: { ...o.trainee, nationalId }, updatedAt: now, log: [...o.log, logEntry("quote_accepted", who.email, who.name, meta)] };
-      tx.update(ref, { status: next.status, quoteAcceptedAt: now, quoteSignature: body.signature, trainee: next.trainee, updatedAt: now, log: next.log });
+      // An agreement file already uploaded by finance goes to the trainee straight away.
+      const release = o.agreementFile ? { agreementSentAt: now } : {};
+      const next: Offer = { ...o, ...release, status: NEXT_STATUS.quote_sent!, quoteAcceptedAt: now, quoteSignature: body.signature, trainee: { ...o.trainee, nationalId }, updatedAt: now, log: [...o.log, logEntry("quote_accepted", who.email, who.name, meta)] };
+      tx.update(ref, { ...release, status: next.status, quoteAcceptedAt: now, quoteSignature: body.signature, trainee: next.trainee, updatedAt: now, log: next.log });
       return { offer: next, event: "quote_accepted" as const };
     }
-    if (role === "trainee" && agreementHeld(o.status)) return { error: "HELD" };
+    if (role === "trainee" && agreementHeld(o)) return { error: "HELD" };
+    // An uploaded agreement is signed only as the version the signer had open.
+    if (body.action === "sign" && o.agreementFile && body.fileSha !== o.agreementFile.sha256) return { error: "CHANGED" };
     if (role === "trainee" && o.status === "trainee_signing" && body.action === "sign") {
       const { token, hash } = newToken();
       supervisorToken = token;
@@ -86,7 +93,7 @@ export async function POST(req: NextRequest) {
   });
 
   if ("error" in result) {
-    const message = { EXPIRED: "انتهت صلاحية العرض. تواصل معنا لإرسال عرض جديد.", NATIONAL_ID: "رقم الهوية غير صحيح (10 أرقام).", WRONG_STEP: "تم هذا الإجراء مسبقًا أو أن الرابط لم يعد صالحًا.", HELD: "سنرسل لك اتفاقية الإشراف للتوقيع قريبًا." }[result.error as string];
+    const message = { EXPIRED: "انتهت صلاحية العرض. تواصل معنا لإرسال عرض جديد.", NATIONAL_ID: "رقم الهوية غير صحيح (10 أرقام).", WRONG_STEP: "تم هذا الإجراء مسبقًا أو أن الرابط لم يعد صالحًا.", HELD: "سنرسل لك اتفاقية الإشراف للتوقيع قريبًا.", CHANGED: "حُدّثت الاتفاقية. أعد تحميل الصفحة واطّلع عليها قبل التوقيع." }[result.error as string];
     return NextResponse.json({ error: result.error, message }, { status: result.error === "NATIONAL_ID" ? 400 : 409 });
   }
   if (result.event === "quote_accepted") await afterQuoteAccepted(result.offer, String(body.t));
