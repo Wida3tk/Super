@@ -51,6 +51,19 @@ export const hoursUntil = (at: string, now = Date.now()) => (Date.parse(`${at}:0
 export interface SlotDef { key: string; title: string; kind: "video" | "sheet" | "document"; hint?: string }
 export interface SkillDef { n: number; key: string; title: string; sheet?: string }
 
+/** Blank Sulukera data-sheet templates the candidate downloads, fills and uploads (public/competency-sheets). */
+export const SHEET_TEMPLATES: Record<string, { label: string; file: string }[]> = {
+  abc: [{ label: "استمارة ملاحظة السلوك ABC", file: "/competency-sheets/abc.pdf" }],
+  measurement: [
+    { label: "استمارة الفواصل الزمنية الكاملة", file: "/competency-sheets/whole-interval.pdf" },
+    { label: "استمارة الفواصل الزمنية الجزئية", file: "/competency-sheets/partial-interval.pdf" },
+  ],
+  preference: [
+    { label: "تقييم المفضّلات الفردي", file: "/competency-sheets/preference-single.pdf" },
+    { label: "تقييم المفضّلات الزوجي", file: "/competency-sheets/preference-paired.pdf" },
+  ],
+};
+
 /** Skills from the Google Form, per track (ABAT licence / RBT-ABAT renewal). */
 export const SKILLS: Record<Track, SkillDef[]> = {
   new: [
