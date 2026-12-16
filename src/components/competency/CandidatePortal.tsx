@@ -7,7 +7,7 @@ import LogoutButton from "@/components/LogoutButton";
 import { ChatThread } from "@/components/messages/Chat";
 import {
   EMPLOYMENT_LABEL, MAX_INTERVIEWS, attemptsLabel, RESCHEDULE_HOURS, hoursUntil, MAX_VIDEO_MB, TRACK_LABEL, daysLeft, deadlineOf, interviewsUsed, isExpired, readiness,
-  requiredDocuments, skillList, type Assessment, type Employment,
+  requiredDocuments, SHEET_TEMPLATES, skillList, type Assessment, type Employment,
 } from "@/lib/competency/model";
 import { UPLOAD_ERRORS, uploadCompetencyFile } from "@/lib/competency/uploadClient";
 import "@/styles/competency.css";
@@ -145,6 +145,9 @@ export default function CandidatePortal({ locale, assessment: a, evaluatorName, 
                   <article key={d.key} className={`cp-item ${status === "fix" ? "is-fix" : ""}`}>
                     <div className="cp-item-top"><span><small>مهارة {d.n}</small><b>{d.title}</b></span><em className={`cp-chip ${chip[0]}`}>{chip[1]}</em></div>
                     {status === "fix" && s?.note && <p className="cp-note">ملاحظة المقيّم: {s.note}</p>}
+                    {d.sheet && (SHEET_TEMPLATES[d.key] || []).length > 0 && (
+                      <p className="cp-templates">النموذج المعتمد: {SHEET_TEMPLATES[d.key].map((t, i) => <span key={t.file}>{i > 0 && " · "}<a href={t.file} target="_blank" rel="noreferrer" download>{t.label}</a></span>)}</p>
+                    )}
                     {canEdit && (
                       <div className="cp-files">
                         {progress[`video:${d.key}`] !== undefined ? <Progress n={progress[`video:${d.key}`]} /> : (

@@ -1,10 +1,10 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
-  ATTESTATIONS, attemptsLabel, INTERVIEW_DOMAINS, INTERVIEW_ITEM_COUNT, MAX_INTERVIEWS, REVIEW_WORKING_DAYS, SCORES, TRACK_LABEL,
+  ATTESTATIONS, attemptsLabel, INTERVIEW_CHECKS, INTERVIEW_DOMAINS, INTERVIEW_ITEM_COUNT, MAX_INTERVIEWS, REVIEW_WORKING_DAYS, SCORES, TRACK_LABEL,
   credentialValid, daysLeft, interviewsUsed, isExpired, requiredDocuments, skillList, workingDaysSince, type Assessment,
 } from "@/lib/competency/model";
 import { ChatThread } from "@/components/messages/Chat";
@@ -16,6 +16,7 @@ const ERRORS: Record<string, string> = {
   INVALID_TIME: "اختر موعدًا صحيحًا من اليوم فصاعدًا.",
   INVALID_LINK: "رابط الاجتماع يبدأ بـ https://",
   SCORES_REQUIRED: `اختر الدرجة في البنود الـ ${INTERVIEW_ITEM_COUNT}.`,
+  CHECKS_REQUIRED: "أكّد بنود ما قبل الجلسة وما بعدها في قائمة المهام.",
   ATTESTATIONS_REQUIRED: "أشّر على الإقرارات الستة.",
   INVALID_PERIOD: "تحقق من تاريخي بداية الفترة ونهايتها.",
   CREDENTIAL_MISSING: "بيانات اعتمادك ناقصة (النوع والرقم وتاريخ الانتهاء). اطلب من الإدارة تحديثها في صفحتك التعريفية.",
@@ -115,7 +116,7 @@ function Detail({ a, locale, supervisor, roles, today }: { a: Assessment; locale
       )}
       {isEvaluator && ["upload", "fix", "new"].includes(a.stage) && !expired && <section className="cw-card"><h3>عند المتدرب</h3><p>{a.stage === "fix" ? "أرسلت ملاحظاتك، والمتدرب يعدّل المهارات المطلوبة. يصلك بريد عندما يرسلها." : "المتدرب يعبّي البيانات ويرفع المتطلبات. يصلك بريد عندما يرسلها للمراجعة."}</p></section>}
       {(a.interviews || []).length > 0 && (
-        <section className="cw-card"><h3>سجل المقابلات</h3>{(a.interviews || []).map((i, n) => <p key={n}>{n + 1}. {String(i.at || "").replace("T", " ")} · {i.result === "pass" ? "اجتياز" : i.result === "fail" ? "عدم اجتياز" : "لم يحضر"}{i.comments ? ` · ${i.comments}` : ""}</p>)}</section>
+        <section className="cw-card"><h3>سجل المقابلات</h3>{(a.interviews || []).map((i, n) => <p key={n}>{n + 1}. {String(i.at || "").replace("T", " ")} · {i.result === "pass" ? "اجتياز" : i.result === "fail" ? "عدم اجتياز" : "لم يحضر"}{i.areas?.length ? ` · مجالات: ${i.areas.join("، ")}` : ""}{i.comments ? ` · ${i.comments}` : ""}</p>)}</section>
       )}
       {isEvaluator && !["withdrawn"].includes(a.stage) && <ChatCard a={a} />}
       {isEvaluator && <SkillList a={a} />}
@@ -198,11 +199,33 @@ function InterviewPanel({ a }: { a: Assessment }) {
   const [link, setLink] = useState(a.nextInterview?.link || "");
   const [scores, setScores] = useState<(number | "")[]>(() => Array(INTERVIEW_ITEM_COUNT).fill(""));
   const [comments, setComments] = useState("");
+  const [areas, setAreas] = useState<string[]>(["", "", ""]);
+  const [before, setBefore] = useState<boolean[]>(() => INTERVIEW_CHECKS.before.map(() => false));
+  const [after, setAfter] = useState<boolean[]>(() => INTERVIEW_CHECKS.after.map(() => false));
   const [result, setResult] = useState<"pass" | "fail" | "absent" | null>(null);
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const offsets = useMemo(() => INTERVIEW_DOMAINS.reduce<number[]>((acc, d, i) => [...acc, i ? acc[i - 1] + INTERVIEW_DOMAINS[i - 1].items.length : 0], []), []);
   const attempt = interviewsUsed(a) + 1;
+  // The form is kept in this browser while the interview runs, so a refresh or a dropped call loses nothing.
+  const draftKey = `cw-interview-${a.id}-${attempt}`;
+  const [restored, setRestored] = useState(false);
+  useEffect(() => {
+    try {
+      const d = JSON.parse(localStorage.getItem(draftKey) || "null");
+      if (d && Array.isArray(d.scores) && d.scores.length === INTERVIEW_ITEM_COUNT) {
+        setScores(d.scores); setComments(String(d.comments || "")); if (Array.isArray(d.areas)) setAreas(d.areas.map(String));
+        if (Array.isArray(d.before)) setBefore(INTERVIEW_CHECKS.before.map((_, i) => d.before[i] === true));
+        if (Array.isArray(d.after)) setAfter(INTERVIEW_CHECKS.after.map((_, i) => d.after[i] === true));
+      }
+    } catch { /* storage unavailable */ }
+    setRestored(true);
+  }, [draftKey]);
+  useEffect(() => {
+    if (!restored) return;
+    try { localStorage.setItem(draftKey, JSON.stringify({ scores, comments, areas, before, after })); } catch { /* storage unavailable */ }
+  }, [restored, draftKey, scores, comments, areas, before, after]);
+  const checksDone = before.every(Boolean) && after.every(Boolean);
   async function schedule() {
     setBusy(true); setMsg(null);
     const { ok, data } = await call({ action: "schedule", id: a.id, at, link });
@@ -216,9 +239,10 @@ function InterviewPanel({ a }: { a: Assessment }) {
     const text = result === "pass" ? "تسجيل اجتياز المتدرب؟" : result === "fail" ? `تسجيل عدم اجتياز؟ تُحتسب المحاولة ${attempt} من ${MAX_INTERVIEWS}.` : `تسجيل عدم حضور؟ تُحتسب المحاولة ${attempt} من ${MAX_INTERVIEWS}.`;
     if (!window.confirm(text)) return;
     setBusy(true); setMsg(null);
-    const { ok, data } = await call({ action: "interview", id: a.id, result, scores: result === "absent" ? undefined : scores, comments });
+    const { ok, data } = await call({ action: "interview", id: a.id, result, scores: result === "absent" ? undefined : scores, comments, areas: areas.map((x) => x.trim()).filter(Boolean), checks: { before, after } });
     setBusy(false);
     if (!ok) return setMsg({ ok: false, text: err(data.error) });
+    try { localStorage.removeItem(draftKey); } catch { /* storage unavailable */ }
     router.refresh();
   }
   const filled = scores.filter((s) => s !== "").length;
@@ -234,8 +258,15 @@ function InterviewPanel({ a }: { a: Assessment }) {
         </div>
       </section>
       <section className="cw-card">
-        <div className="cw-top"><h3>نموذج تقييم الكفاءة</h3><button type="button" className="ca-btn-sm" onClick={() => setScores(Array(INTERVIEW_ITEM_COUNT).fill(1))}>تعيين الكل 1</button></div>
-        <p>قبل الجلسة: الإقرار بقراءة ميثاق الأخلاقيات، ومشاهدة كل الفيديوهات (تمّا في المراجعة). الدرجة 1 هي الأعلى. اختر الدرجة لكل بند ({filled} من {INTERVIEW_ITEM_COUNT}).</p>
+        <div className="cw-top"><h3>قائمة مهام تقييم الكفاءة</h3><button type="button" className="ca-btn-sm" onClick={() => setScores(Array(INTERVIEW_ITEM_COUNT).fill(1))}>تعيين الكل 1</button></div>
+        <p>عبّئها أثناء المقابلة. تنحفظ تلقائيًا في هذا المتصفح حتى تحفظ النتيجة.</p>
+        <div className="cw-domain">
+          <h4>قبل جلسة التقييم</h4>
+          {INTERVIEW_CHECKS.before.map((c, i) => (
+            <label key={c} className="cw-check"><input type="checkbox" checked={before[i]} onChange={(e) => setBefore(before.map((v, k) => (k === i ? e.target.checked : v)))} /><span>{c}</span></label>
+          ))}
+        </div>
+        <h4 className="cw-phase">أثناء جلسة التقييم · الدرجة 1 هي الأعلى ({filled} من {INTERVIEW_ITEM_COUNT})</h4>
         {INTERVIEW_DOMAINS.map((d, di) => (
           <div key={d.title} className="cw-domain">
             <h4>{d.title}</h4>
@@ -252,7 +283,20 @@ function InterviewPanel({ a }: { a: Assessment }) {
             })}
           </div>
         ))}
-        <label style={{ display: "grid", gap: 6, fontSize: 13.5, fontWeight: 700 }}>تعليقات: مجالات الإنجاز، أو المهارات التي تحتاج تدريبًا إضافيًا (يراها المتدرب)<textarea rows={3} value={comments} onChange={(e) => setComments(e.target.value)} /></label>
+        <div className="cw-domain">
+          <h4>بعد جلسة التقييم</h4>
+          {INTERVIEW_CHECKS.after.map((c, i) => (
+            <label key={c} className="cw-check"><input type="checkbox" checked={after[i]} onChange={(e) => setAfter(after.map((v, k) => (k === i ? e.target.checked : v)))} /><span>{c}</span></label>
+          ))}
+        </div>
+        <div className="cw-domain">
+          <h4>مجالات للإنجاز، أو مواضيع ومهارات تحتاج مزيدًا من التدريب والإتقان (يراها المتدرب)</h4>
+          {areas.map((v, i) => (
+            <input key={i} className="cw-area" aria-label={`المجال ${i + 1}`} maxLength={300} value={v} onChange={(e) => setAreas(areas.map((x, k) => (k === i ? e.target.value : x)))} placeholder={`المجال ${i + 1}`} />
+          ))}
+          {areas.length < 8 && <button type="button" className="ca-btn-sm" style={{ justifySelf: "start" }} onClick={() => setAreas([...areas, ""])}>إضافة مجال</button>}
+        </div>
+        <label style={{ display: "grid", gap: 6, fontSize: 13.5, fontWeight: 700 }}>تعليقات عامة (اختياري، يراها المتدرب)<textarea rows={3} value={comments} onChange={(e) => setComments(e.target.value)} /></label>
         <div className="cw-results" role="group" aria-label="نتيجة المقابلة">
           <button type="button" className="is-pass" aria-pressed={result === "pass"} onClick={() => setResult("pass")}>اجتياز</button>
           <button type="button" className="is-fail" aria-pressed={result === "fail"} onClick={() => setResult("fail")}>عدم اجتياز</button>
@@ -260,7 +304,7 @@ function InterviewPanel({ a }: { a: Assessment }) {
         </div>
         <p>{result === "pass" ? "ينتقل إلى توقيع نموذج الـ 15 ساعة، ويُحسب لك التقييم." : result === "fail" ? (attempt >= MAX_INTERVIEWS ? "هذه المحاولة الأخيرة: تُغلق الخدمة حتى يجدد، ويُحسب لك التقييم." : `تُحفظ الدرجات والتعليقات، ويبقى للمتدرب ${attemptsLabel(MAX_INTERVIEWS - attempt)}.`) : result === "absent" ? `تُحتسب محاولة (${attempt} من ${MAX_INTERVIEWS}).` : "اختر النتيجة بعد الجلسة."}</p>
         {msg && <p className={msg.ok ? "ca-notice is-ok" : "ca-error"} role="status">{msg.text}</p>}
-        <button type="button" className="ca-btn-sm is-primary" disabled={busy || !result || (result !== "absent" && filled < INTERVIEW_ITEM_COUNT)} onClick={record} style={{ justifySelf: "start" }}>{busy ? "جارٍ الحفظ…" : "حفظ النتيجة"}</button>
+        <button type="button" className="ca-btn-sm is-primary" disabled={busy || !result || (result !== "absent" && (filled < INTERVIEW_ITEM_COUNT || !checksDone))} onClick={record} style={{ justifySelf: "start" }}>{busy ? "جارٍ الحفظ…" : "حفظ النتيجة"}</button>
       </section>
     </>
   );

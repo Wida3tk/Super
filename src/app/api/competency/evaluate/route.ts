@@ -1,7 +1,7 @@
 export const runtime = "nodejs";
 
 import { NextRequest, NextResponse } from "next/server";
-import { attemptsLabel, ATTESTATIONS, INTERVIEW_ITEM_COUNT, SCORES, afterInterview, applyReview, credentialValid, interviewsUsed, MAX_INTERVIEWS, type Interview, type Signature } from "@/lib/competency/model";
+import { attemptsLabel, ATTESTATIONS, INTERVIEW_CHECKS, INTERVIEW_ITEM_COUNT, SCORES, afterInterview, applyReview, credentialValid, interviewsUsed, MAX_INTERVIEWS, type Interview, type Signature } from "@/lib/competency/model";
 import { creditFor } from "@/lib/competency/credit";
 import { syncInterviewEvent } from "@/lib/competency/calendar";
 import { adminDb } from "@/lib/firebase/admin";
@@ -86,9 +86,15 @@ export async function POST(req: NextRequest) {
       scores = Array.isArray(body.scores) ? body.scores.map(Number) : [];
       if (scores!.length !== INTERVIEW_ITEM_COUNT || scores!.some((s) => !(SCORES as readonly number[]).includes(s))) return NextResponse.json({ error: "SCORES_REQUIRED" }, { status: 400 });
     }
+    // The task list: confirmed before and after the session whenever the interview took place.
+    const flags = (v: unknown, n: number) => (Array.isArray(v) && v.length === n && v.every((x) => x === true) ? v as boolean[] : null);
+    const checks = body.checks && typeof body.checks === "object" ? body.checks as Record<string, unknown> : {};
+    const before = flags(checks.before, INTERVIEW_CHECKS.before.length), after = flags(checks.after, INTERVIEW_CHECKS.after.length);
+    if (result !== "absent" && (!before || !after)) return NextResponse.json({ error: "CHECKS_REQUIRED" }, { status: 400 });
+    const areas = (Array.isArray(body.areas) ? body.areas : []).map((x: unknown) => clean(x, 300)).filter(Boolean).slice(0, 8);
     // The scheduled time, unless the result is recorded before it (then: when it was recorded).
     const scheduled = a.nextInterview?.at;
-    const entry: Interview = { at: scheduled && scheduled <= now.slice(0, 16) ? scheduled : now.slice(0, 16), result, ...(scores ? { scores } : {}), comments: clean(body.comments, 3000), recordedAt: now, by: actor.id };
+    const entry: Interview = { at: scheduled && scheduled <= now.slice(0, 16) ? scheduled : now.slice(0, 16), result, ...(scores ? { scores } : {}), comments: clean(body.comments, 3000), ...(areas.length ? { areas } : {}), ...(before && after ? { checks: { before, after } } : {}), recordedAt: now, by: actor.id };
     const next = afterInterview(a, result);
     const credit = next.credit ? creditFor(a, next.credit, now) : null;
     const update: Record<string, unknown> = { interviews: [...(a.interviews || []), entry], stage: next.stage, nextInterview: null, updatedAt: now };
