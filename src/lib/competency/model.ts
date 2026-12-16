@@ -61,8 +61,23 @@ export const SHEET_TEMPLATES: Record<string, { label: string; file: string }[]> 
   preference: [
     { label: "تقييم المفضّلات الفردي", file: "/competency-sheets/preference-single.pdf" },
     { label: "تقييم المفضّلات الزوجي", file: "/competency-sheets/preference-paired.pdf" },
+    { label: "التقييم المتعدد مع الاستبدال", file: "/competency-sheets/preference-msw.pdf" },
+    { label: "التقييم المتعدد دون الاستبدال", file: "/competency-sheets/preference-mswo.pdf" },
   ],
+  dtt: [{ label: "بيانات المحاولات المنفصلة", file: "/competency-sheets/dtt.pdf" }, { label: "بيانات تحليل المهمة", file: "/competency-sheets/task-analysis.pdf" }],
+  prompting: [{ label: "بيانات تحليل المهمة TA", file: "/competency-sheets/task-analysis.pdf" }],
 };
+
+/** The evaluator's task list (قائمة مهام تقييم الكفاءة): confirmed before the interview, and after it. */
+export const INTERVIEW_CHECKS = {
+  before: [
+    "إقرار المرشح بأنه قرأ وفهم ميثاق الأخلاقيات الخاص بـ QABA وسياسات وإجراءات QABA",
+    "التأكد من أن الفيديوهات تثبت أن المرشح يُظهر الكفاءة بشكل كامل في كل مجال، مع الإشارة إلى طريقة التسليم التي لوحظت بها",
+  ],
+  after: [
+    "قدّمت للمرشح ملاحظات إشرافية أثناء التقييم وبعده، وأي مهارة تحتاج إجراءً تصحيحيًا يُعاد تقييمها في جلسات إضافية",
+  ],
+} as const;
 
 /** Skills from the Google Form, per track (ABAT licence / RBT-ABAT renewal). */
 export const SKILLS: Record<Track, SkillDef[]> = {
@@ -135,7 +150,7 @@ export const ATTESTATIONS = [
 export const FIELDWORK_HOURS = { direct: 13.5, supervised: 1.5, total: 15 };
 
 export interface SkillState { status: SkillStatus; fileId?: string; fileName?: string; sheetId?: string; sheetName?: string; note?: string; uploadedAt?: string; reviewedAt?: string }
-export interface Interview { at?: string; link?: string; result?: "pass" | "fail" | "absent"; scores?: number[]; comments?: string; recordedAt?: string; by?: string }
+export interface Interview { at?: string; link?: string; result?: "pass" | "fail" | "absent"; scores?: number[]; comments?: string; areas?: string[]; checks?: { before: boolean[]; after: boolean[] }; recordedAt?: string; by?: string }
 export interface Signature { name: string; credential: string; board: string; number: string; expiresAt: string; email: string; phone?: string; signedAt: string; by: string }
 
 export interface Assessment {
