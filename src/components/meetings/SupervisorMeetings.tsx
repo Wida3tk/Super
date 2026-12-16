@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { arabicDate, arabicTime, CERTIFICATE_HOURS, MONTHS_AR } from "@/lib/meetings/model";
+import { arabicDate, arabicTime, CERTIFICATE_HOURS, CERTIFICATES_ON_HOLD, MONTHS_AR } from "@/lib/meetings/model";
 import "@/styles/meetings.css";
 
 type Row = { id: string; title: string; date: string; time: string; meetLink: string; attended: boolean; attendanceSaved: boolean };
@@ -37,7 +37,7 @@ export default function SupervisorMeetings() {
             <small>{live ? "اللقاء الآن" : "اللقاء القادم"}</small>
             <h2 id="mt-next">{next.title}</h2>
             <p>{arabicDate(next.date)} · {arabicTime(next.time)} بتوقيت الرياض</p>
-            <p className="mt-hint">يصلك تذكير بالبريد قبل اللقاء بيوم، وشهادة حضور بنصف ساعة تدريبية بعد تسجيل حضورك.</p>
+            <p className="mt-hint">{CERTIFICATES_ON_HOLD ? "يصلك تذكير بالبريد قبل اللقاء بيوم." : "يصلك تذكير بالبريد قبل اللقاء بيوم، وشهادة حضور بنصف ساعة تدريبية بعد تسجيل حضورك."}</p>
           </div>
           {next.meetLink ? <a className={`mt-join ${live ? "is-live" : ""}`} href={next.meetLink} target="_blank" rel="noreferrer">دخول اللقاء</a> : <span className="mt-join is-off">الرابط قريبًا</span>}
         </section>
@@ -52,7 +52,7 @@ export default function SupervisorMeetings() {
         </section>
       )}
 
-      <section className="mt-card" aria-labelledby="mt-certs">
+      {!(CERTIFICATES_ON_HOLD && !data.certificates.length) && <section className="mt-card" aria-labelledby="mt-certs">
         <h3 id="mt-certs">شهادات الحضور <span className="mt-count">{data.certificates.length}</span></h3>
         {data.certificates.length ? <ul className="mt-list">{data.certificates.map((c) => (
           <li key={c.id}>
@@ -61,7 +61,7 @@ export default function SupervisorMeetings() {
             <a className="mt-dl" href={`/api/meetings/certificate?id=${encodeURIComponent(c.id)}`}>تنزيل الشهادة</a>
           </li>
         ))}</ul> : <p className="mt-muted">تظهر هنا شهاداتك بعد تسجيل حضورك في اللقاءات.</p>}
-      </section>
+      </section>}
 
       {past.length > 0 && (
         <section className="mt-card" aria-labelledby="mt-past">

@@ -24,6 +24,7 @@ import { traineeRules } from "@/lib/qaba/compliance";
 import "@/styles/admin.css";
 import "@/styles/admin-today.css";
 import "@/styles/supervisor.css";
+import { CERTIFICATES_ON_HOLD } from "@/lib/meetings/model";
 
 type Cycle = ReturnType<typeof buildMonthCycle>;
 type Section = "today" | "calendar" | "trainees" | "competency" | "messages" | "scheduling" | "bookings" | "meetings" | "policies";
@@ -248,7 +249,7 @@ export default function SupervisorPortal(props: Props) {
 
         {section === "meetings" && (
           <div className="sp-stack">
-            <PageHead title="اللقاءات الشهرية" hint="لقاء المشرفين أول أربعاء من كل شهر. ادخل من هنا، وتجد شهادات حضورك أسفل الصفحة." />
+            <PageHead title="اللقاءات الشهرية" hint={CERTIFICATES_ON_HOLD ? "لقاء المشرفين أول أربعاء من كل شهر. ادخل من هنا." : "لقاء المشرفين أول أربعاء من كل شهر. ادخل من هنا، وتجد شهادات حضورك أسفل الصفحة."} />
             <SupervisorMeetings />
           </div>
         )}
