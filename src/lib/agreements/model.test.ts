@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addMonths, documentNumber, installmentSchedule, isOverdue, paidTotal, validPaymentLink, nextActor, pricingErrors, suggestedClientRate, supervisorHourlyRate, totals, validNationalId, validSignature, reminderDue } from "./model";
+import { defaultPackage, isMonthly, serviceOf, serviceTitle, addMonths, documentNumber, installmentSchedule, isOverdue, paidTotal, validPaymentLink, nextActor, pricingErrors, suggestedClientRate, supervisorHourlyRate, totals, validNationalId, validSignature, reminderDue } from "./model";
 
 describe("agreement pricing", () => {
   it("matches the signed quote of a QBA trainee (beginner QBA supervisor, 100 h over 18 months)", () => {
@@ -18,6 +18,27 @@ describe("agreement pricing", () => {
   it("charges ABAT per month at the flat rate", () => {
     expect(suggestedClientRate("ABAT", 77)).toBe(100);
     expect(totals({ license: "ABAT", hours: 1, months: 12, clientRate: 100, discount: 0 })).toMatchObject({ totalHours: 12, subtotal: 1200, vat: 180, total: 1380, monthly: 115 });
+  });
+
+  it("sells post-licence supervision as a monthly package for every licence", () => {
+    // Sheet «نموذج الإشراف بعد الرخصة 2025»: QASP-S with a 110 supervisor, 1/4/7 hours a month.
+    const rate = suggestedClientRate("QASP-S", supervisorHourlyRate("BCBA", "expert"));
+    expect(rate).toBe(132);
+    const p = { license: "QASP-S" as const, service: "post_license" as const, hours: 4, months: 12, clientRate: rate!, discount: 0 };
+    expect(isMonthly(p)).toBe(true);
+    expect(totals(p)).toMatchObject({ totalHours: 48, subtotal: 6336 });
+    expect(defaultPackage("QBA", "post_license")).toEqual({ hours: 1, months: 12 });
+    expect(defaultPackage("QBA", "fieldwork")).toEqual({ hours: 100, months: 18 });
+    expect(serviceTitle({ license: "ABAT", service: "post_license" })).toBe("إشراف بعد الرخصة 5% · فني تحليل السلوك ABAT");
+  });
+
+  it("keeps older offers as they were issued", () => {
+    expect(serviceOf({ license: "QBA" })).toBe("fieldwork");
+    expect(serviceOf({ license: "ABAT" })).toBe("post_license");
+    expect(isMonthly({ license: "QBA" })).toBe(false);
+    expect(pricingErrors({ license: "ABAT", service: "fieldwork", hours: 1, months: 12, clientRate: 100, discount: 0 })).not.toHaveLength(0);
+    expect(pricingErrors({ license: "QBA", service: "post_license", hours: 40, months: 12, clientRate: 92.4, discount: 0 })).not.toHaveLength(0);
+    expect(pricingErrors({ license: "QBA", service: "post_license", hours: 7, months: 12, clientRate: 92.4, discount: 0 })).toHaveLength(0);
   });
 
   it("applies a manual discount before VAT", () => {

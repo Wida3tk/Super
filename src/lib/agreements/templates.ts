@@ -1,7 +1,7 @@
 // HTML for the quote and the supervision agreement. Used for the PDF and for the on-screen view.
 // The agreement wording is copied verbatim from the signed SignIt template (Nov 2026); only the
 // per-trainee values are filled in.
-import { LICENSES, LOG_LABEL, PUBLIC_LOG_EVENTS, TIER_LABEL, totals, type Offer } from "./model";
+import { isMonthly, LICENSES, LOG_LABEL, SERVICE_LABEL, PUBLIC_LOG_EVENTS, TIER_LABEL, totals, type Offer } from "./model";
 
 export type Assets = { fontCss: string; logo: string; stamp: string };
 
@@ -25,7 +25,9 @@ const COMPANY = `<b>شركة حلول سلوك التقنية (منصة سلوك
 export function quoteHtml(o: Offer, a: Assets) {
   const lic = LICENSES[o.pricing.license];
   const t = totals(o.pricing);
-  const hoursText = lic.perMonth ? `${o.pricing.hours} ساعة مباشرة شهريًا` : `${o.pricing.hours} ساعة مباشرة`;
+  // Only offers made as post-licence say so: older ABAT offers keep the wording they were issued with.
+  const post = o.pricing.service === "post_license";
+  const hoursText = isMonthly(o.pricing) ? `${o.pricing.hours} ساعة مباشرة شهريًا` : `${o.pricing.hours} ساعة مباشرة`;
   const first = o.trainee.name.split(/\s+/)[0] || o.trainee.name;
   const signed = o.quoteSignature
     ? `<img class="sig" src="${o.quoteSignature}" alt=""><div class="row"><span>${esc(o.trainee.name)}</span><b>${esc(dateTime(o.quoteAcceptedAt!))}</b></div>`
@@ -68,10 +70,10 @@ ol li.on::before{background:var(--b);color:#fff}
 </style></head><body><div class="pg">
 <div class="top"><img src="${a.logo}" alt="سلوكيرا"><div class="meta">رقم العرض ${L(o.quoteNo)}<br>التاريخ <b>${esc(arDate(o.createdAt))}</b><br>صالح حتى <b>${esc(arDate(o.validUntil + "T12:00:00Z"))}</b></div></div>
 <h1>عرض سعر خدمة الإشراف</h1>
-<p class="hi">أهلًا ${esc(first)}، يسعدنا مرافقتك في رحلة الحصول على رخصة ${esc(lic.label)}. هذا ملخص الخدمة والتكلفة، وبعد موافقتك نجهّز لك اتفاقية الإشراف للتوقيع.</p>
+<p class="hi">أهلًا ${esc(first)}، ${post ? `يسعدنا مرافقتك في الإشراف المهني بعد حصولك على رخصة ${esc(lic.label)}.` : `يسعدنا مرافقتك في رحلة الحصول على رخصة ${esc(lic.label)}.`} هذا ملخص الخدمة والتكلفة، وبعد موافقتك نجهّز لك اتفاقية الإشراف للتوقيع.</p>
 <div class="grid">
-<div class="card"><h3>بيانات المتدرب</h3><div class="row"><span>الاسم</span><b>${esc(o.trainee.name)}</b></div><div class="row"><span>الجوال</span><b>${L(o.trainee.phone)}</b></div><div class="row"><span>البريد</span><b>${L(o.trainee.email)}</b></div><div class="row"><span>الرخصة المستهدفة</span><b>${esc(lic.label)}</b></div></div>
-<div class="card"><h3>الخدمة</h3><div class="row"><span>رخصة المشرف</span><b>${esc(o.supervisor.credential)}، خبرة ${esc(TIER_LABEL[o.supervisor.tier])}</b></div><div class="row"><span>ساعات الإشراف</span><b>${esc(hoursText)}</b></div><div class="row"><span>مدة الخدمة</span><b>${o.pricing.months} شهرًا</b></div></div>
+<div class="card"><h3>بيانات المتدرب</h3><div class="row"><span>الاسم</span><b>${esc(o.trainee.name)}</b></div><div class="row"><span>الجوال</span><b>${L(o.trainee.phone)}</b></div><div class="row"><span>البريد</span><b>${L(o.trainee.email)}</b></div><div class="row"><span>${post ? "الرخصة" : "الرخصة المستهدفة"}</span><b>${esc(lic.label)}</b></div></div>
+<div class="card"><h3>الخدمة</h3>${post ? `<div class="row"><span>نوع الخدمة</span><b>${SERVICE_LABEL.post_license}</b></div>` : ""}<div class="row"><span>رخصة المشرف</span><b>${esc(o.supervisor.credential)}، خبرة ${esc(TIER_LABEL[o.supervisor.tier])}</b></div><div class="row"><span>ساعات الإشراف</span><b>${esc(hoursText)}</b></div><div class="row"><span>مدة الخدمة</span><b>${o.pricing.months} شهرًا</b></div></div>
 </div>
 <div class="hero"><div><div class="big">${money(t.monthly)} <small>ر.س / شهريًا</small></div><div class="sub">على ${o.pricing.months} قسطًا شهريًا، شاملة ضريبة القيمة المضافة</div></div>
 <div class="side">الإجمالي<br><b style="font-size:18px">${money(t.total)} ر.س</b></div></div>
@@ -81,7 +83,9 @@ ${o.pricing.discount ? `<tr><td>خصم</td><td class="n">− ${money(o.pricing.d
 <tr><td>ضريبة القيمة المضافة 15٪</td><td class="n">${money(t.vat)} ر.س</td></tr>
 <tr class="tot"><td>الإجمالي شامل الضريبة</td><td class="n">${money(t.total)} ر.س</td></tr></table>
 <div class="cols">
-<div class="card"><h3>ماذا تشمل الخدمة</h3><ul><li>جلسات إشراف فردية وجماعية</li><li>تقييم كفاءة في البداية ثم كل 90 يومًا</li><li>متابعة ساعاتك وتقاريرك في منصة الإشراف</li><li>شهادة الإشراف بعد إكمال الساعات وسداد الرسوم</li></ul></div>
+<div class="card"><h3>ماذا تشمل الخدمة</h3>${post
+    ? `<ul><li>${esc(hoursText)} مع مشرفك</li><li>تغطية متطلب الإشراف البالغ 5٪ من ساعات عملك الشهرية وفق سياسة QABA</li><li>متابعة ساعاتك الشهرية وتقاريرك في منصة الإشراف</li></ul>`
+    : `<ul><li>جلسات إشراف فردية وجماعية</li><li>تقييم كفاءة في البداية ثم كل 90 يومًا</li><li>متابعة ساعاتك وتقاريرك في منصة الإشراف</li><li>شهادة الإشراف بعد إكمال الساعات وسداد الرسوم</li></ul>`}</div>
 <div class="card"><h3>الخطوات القادمة</h3><ol><li class="on">توافق على العرض من بوابتك</li><li>توقّع اتفاقية الإشراف</li><li>يوقّع المشرف</li><li>تعتمد الإدارة وتبدأ الجلسات</li></ol></div>
 </div>
 <div class="sign"><div class="sbox"><h3>موافقة المتدرب</h3>${signed}<div class="small">أقرّ بالاطلاع على عرض السعر والموافقة عليه.</div></div>
@@ -154,8 +158,11 @@ export function agreementHtml(o: Offer, a: Assets, opts: { screen?: boolean } = 
   const lic = LICENSES[o.pricing.license];
   const months = o.pricing.months;
   const issued = o.quoteAcceptedAt || o.createdAt;
-  const supHours = lic.perMonth ? o.pricing.hours * months : o.pricing.hours;
-  const intro = lic.perMonth
+  const monthly = isMonthly(o.pricing);
+  const supHours = monthly ? o.pricing.hours * months : o.pricing.hours;
+  const intro = o.pricing.service === "post_license"
+    ? `نظرًا لحصول (المتدرب) على رخصة ${lic.label} ورغبته في الحصول على خدمات إشراف مهني بعد الرخصة بواقع ${o.pricing.hours} ساعة إشراف شهريًا مع المشرف، لتغطية متطلب الإشراف البالغ 5% من ساعات العمل الشهرية وفقا لسياسة بورد QABA`
+    : monthly
     ? `نظرًا لرغبة (المتدرب) في الحصول على خدمات إشراف مهني بواقع ${o.pricing.hours} ساعة إشراف شهريًا مع المشرف وفقا لسياسة بورد QABA`
     : `نظرًا لرغبة (المتدرب) في الحصول على خدمات إشراف مهني لتغطية متطلبات الإشراف البالغة ${lic.fieldHours} ساعة، ${supHours} ساعة منها مع المشرف لتغطية متطلبات الإشراف البالغة 5% وفقا لسياسة بورد QABA`;
   return `<!doctype html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><style>

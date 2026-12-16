@@ -20,7 +20,33 @@ export const QBA_2000_HOURS_FROM = "2026-01-01";
 
 export type CredentialRules = ReturnType<typeof credentialRules>;
 
-export function credentialRules(credential: QabaCredential | string | undefined, contractSignedAt?: string | null) {
+/**
+ * Supervision after the licence: no total to reach and no monthly band or direct/indirect split,
+ * only supervision at 5% of each month's hours, at most half of it in groups.
+ */
+function postLicenseRules(credential: string | undefined) {
+  return {
+    monthlyMin: 0,
+    monthlyMax: 10000,
+    supervisionRate: 0.05,
+    maxGroupRate: 0.5,
+    maxDirectRate: 1,
+    minIndirectRate: 0,
+    credential: (credential || "QBA") as QabaCredential,
+    label: `إشراف بعد الرخصة 5% · ${credential || ""}`.trim(),
+    total: 0,
+    supervisionTarget: 0,
+    minIndirect: 0,
+    maxDirect: 0,
+    contractSignedAt: null as string | null,
+    contractDateMissing: false,
+    version: "POST-LICENSE",
+    postLicense: true,
+  };
+}
+
+export function credentialRules(credential: QabaCredential | string | undefined, contractSignedAt?: string | null, serviceType?: unknown) {
+  if (serviceType === "post_license") return postLicenseRules(credential);
   const shared = {
     monthlyMin: 20,
     monthlyMax: 140,
@@ -42,6 +68,7 @@ export function credentialRules(credential: QabaCredential | string | undefined,
       contractSignedAt: date,
       contractDateMissing: !date,
       version: "QASP-S",
+      postLicense: false,
     };
   const legacy = Boolean(date && date < QBA_2000_HOURS_FROM);
   return {
@@ -55,6 +82,7 @@ export function credentialRules(credential: QabaCredential | string | undefined,
     contractSignedAt: date,
     contractDateMissing: !date,
     version: legacy ? "QBA-1500" : "QBA-2000",
+    postLicense: false,
   };
 }
 
@@ -64,8 +92,8 @@ export function contractDateFor(trainee: { contractSignedAt?: unknown } | null |
 }
 
 /** Rules for one trainee record (license + contract date). */
-export function traineeRules(trainee: { license?: string; contractSignedAt?: unknown } | null | undefined, agreement?: { signedAt?: unknown } | null) {
-  return credentialRules(trainee?.license || "QASP-S", contractDateFor(trainee, agreement));
+export function traineeRules(trainee: { license?: string; contractSignedAt?: unknown; serviceType?: unknown } | null | undefined, agreement?: { signedAt?: unknown } | null) {
+  return credentialRules(trainee?.license || "QASP-S", contractDateFor(trainee, agreement), trainee?.serviceType);
 }
 
 function validDate(value: unknown) {
@@ -124,8 +152,9 @@ export function buildCompliance(
   activities: FieldworkActivity[],
   credential: QabaCredential | string,
   contractSignedAt?: string | null,
+  serviceType?: unknown,
 ) {
-  const rules = credentialRules(credential, contractSignedAt);
+  const rules = credentialRules(credential, contractSignedAt, serviceType);
   const approved = approvedHourRows(activities);
   const totals = hourBreakdown(approved);
   const fieldwork = totals.total;

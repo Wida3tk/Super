@@ -114,4 +114,12 @@ describe("QABA compliance", () => {
     expect(result.months[0].requiredSupervision).toBe(5);
     expect(result.months[0].meetsSupervision).toBe(true);
   });
+  it("asks post-licence trainees for 5% each month and nothing else", () => {
+    const rules = traineeRules({ license: "ABAT", serviceType: "post_license" });
+    expect(rules).toMatchObject({ postLicense: true, total: 0, supervisionTarget: 0, supervisionRate: 0.05 });
+    const month = evaluatePeriod({ total: 8, supervision: 0.5, group: 0 }, rules);
+    expect(month).toMatchObject({ validHoursBand: true, meetsSupervision: true, requiredSupervision: 0.4 });
+    expect(evaluatePeriod({ total: 40, supervision: 1, group: 0 }, rules)).toMatchObject({ meetsSupervision: false, supervisionShortfall: 1 });
+    expect(traineeRules({ license: "QBA" }).postLicense).toBe(false);
+  });
 });

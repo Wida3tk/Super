@@ -136,6 +136,7 @@ export default function TraineeSupervisionWorkspace({
         data?.activities || [],
         trainee?.license || "QASP-S",
         contractDateFor(trainee, data?.agreement),
+        trainee?.serviceType,
       ),
     [data?.activities, data?.agreement, trainee],
   );

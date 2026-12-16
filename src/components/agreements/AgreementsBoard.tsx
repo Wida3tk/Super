@@ -2,14 +2,14 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
-  agreementEditable, agreementHeld, DEFAULT_COMMISSION, isOverdue, LICENSES, LOG_LABEL, STATUS_LABEL, suggestedClientRate, supervisorHourlyRate, TIER_LABEL, totals,
-  type Installment, type Offer, type OfferStatus, type SupervisorTier, type TraineeLicense,
+  agreementEditable, agreementHeld, DEFAULT_COMMISSION, defaultPackage, isMonthly, isOverdue, LICENSES, POST_LICENSE_PACKAGES, SERVICE_LABEL, serviceTitle, LOG_LABEL, STATUS_LABEL, suggestedClientRate, supervisorHourlyRate, TIER_LABEL, totals,
+  type Installment, type Offer, type OfferStatus, type ServiceType, type SupervisorTier, type TraineeLicense,
 } from "@/lib/agreements/model";
 import "@/styles/agreements.css";
 
 type SupervisorOption = { id: string; name: string; email: string; credential: string; licenseNo: string; tier: SupervisorTier; inCatalog: boolean };
 type Plan = { totalAmount: number; paidAmount: number; installments: Installment[]; traineeId: string | null };
-type QuoteRequest = { id: string; name: string; email: string; phone: string; license: string; supervisorId: string; supervisorName: string; orderRef: string; createdByName: string; createdAt: string };
+type QuoteRequest = { id: string; name: string; email: string; phone: string; license: string; service: ServiceType; supervisorId: string; supervisorName: string; orderRef: string; createdByName: string; createdAt: string };
 type Row = Omit<Offer, "quoteSignature" | "traineeSignature" | "supervisorSignature" | "traineeTokenHash" | "supervisorTokenHash">;
 
 const money = (n: number) => n.toLocaleString("en-US", { maximumFractionDigits: 2 });
@@ -21,7 +21,9 @@ const FILTERS: { key: string; label: string; match: (s: OfferStatus, overdue: bo
   { key: "overdue", label: "أقساط متأخرة", match: (s, overdue) => s === "approved" && overdue },
   { key: "cancelled", label: "ملغاة", match: (s) => s === "cancelled" },
 ];
-const EMPTY = { traineeName: "", traineeEmail: "", traineePhone: "", license: "QBA" as TraineeLicense, supervisorId: "", credential: "", licenseNo: "", tier: "beginner" as SupervisorTier, hours: 100, months: 18, clientRate: 0, discount: 0 };
+/** ABAT is offered after the licence only. */
+const licensesFor = (service: ServiceType) => (Object.keys(LICENSES) as TraineeLicense[]).filter((k) => service === "post_license" || k !== "ABAT");
+const EMPTY = { traineeName: "", traineeEmail: "", traineePhone: "", service: "fieldwork" as ServiceType, license: "QBA" as TraineeLicense, supervisorId: "", credential: "", licenseNo: "", tier: "beginner" as SupervisorTier, hours: 100, months: 18, clientRate: 0, discount: 0 };
 
 /** Admin and accountants: issue quotes to new trainees, follow each to payment, a stamped agreement and its instalments. */
 export default function AgreementsBoard() {
@@ -63,12 +65,15 @@ export default function AgreementsBoard() {
     const s = supervisors.find((x) => x.id === id);
     reprice({ supervisorId: id, credential: s?.credential || "", licenseNo: s?.licenseNo || "", tier: s?.tier || "beginner" });
   };
-  const pickLicense = (license: TraineeLicense) => {
-    const l = LICENSES[license];
-    reprice({ license, hours: l.supervisionHours, months: l.months });
+  const pickLicense = (license: TraineeLicense, service: ServiceType = form.service) => {
+    reprice({ license, service, ...defaultPackage(license, service) });
+  };
+  const pickService = (service: ServiceType) => {
+    const license = licensesFor(service).includes(form.license) ? form.license : "QBA";
+    pickLicense(license, service);
   };
 
-  const pricing = { license: form.license, hours: Number(form.hours), months: Number(form.months), clientRate: Number(form.clientRate), discount: Number(form.discount) || 0 };
+  const pricing = { license: form.license, service: form.service, hours: Number(form.hours), months: Number(form.months), clientRate: Number(form.clientRate), discount: Number(form.discount) || 0 };
   const t = pricing.hours > 0 && pricing.months > 0 && pricing.clientRate > 0 ? totals(pricing) : null;
   const supRate = supervisorHourlyRate(form.credential, form.tier);
   const chosen = supervisors.find((s) => s.id === form.supervisorId);
@@ -89,11 +94,12 @@ export default function AgreementsBoard() {
   };
   /** Fills the new-quote form from a request raised after the trainee chose to continue. */
   const prepare = (r: QuoteRequest) => {
-    const license = (r.license in LICENSES ? r.license : "QBA") as TraineeLicense;
+    const service: ServiceType = r.service === "post_license" ? "post_license" : "fieldwork";
+    const license = (licensesFor(service).includes(r.license as TraineeLicense) ? r.license : "QBA") as TraineeLicense;
     const s = supervisors.find((x) => x.id === r.supervisorId);
     const next = {
-      ...EMPTY, traineeName: r.name, traineeEmail: r.email, traineePhone: r.phone, license,
-      hours: LICENSES[license].supervisionHours, months: LICENSES[license].months,
+      ...EMPTY, traineeName: r.name, traineeEmail: r.email, traineePhone: r.phone, service, license,
+      ...defaultPackage(license, service),
       supervisorId: s ? s.id : "", credential: s?.credential || "", licenseNo: s?.licenseNo || "", tier: s?.tier || ("beginner" as SupervisorTier),
     };
     const rate = suggestedClientRate(next.license, supervisorHourlyRate(next.credential, next.tier));
@@ -139,7 +145,7 @@ export default function AgreementsBoard() {
               <li key={r.id} className={requestId === r.id ? "is-current" : ""}>
                 <div>
                   <strong>{r.name}</strong>
-                  <span>{r.license} · المشرف: {r.supervisorName || "غير محدد"}{r.orderRef ? ` · طلب عصارة ${r.orderRef}` : ""}</span>
+                  <span>{r.service === "post_license" ? `${SERVICE_LABEL.post_license} · ` : ""}{r.license} · المشرف: {r.supervisorName || "غير محدد"}{r.orderRef ? ` · طلب عصارة ${r.orderRef}` : ""}</span>
                   <small>{when(r.createdAt)}{r.createdByName ? ` · فتحه ${r.createdByName}` : ""}</small>
                 </div>
                 <div className="ag-req-actions">
@@ -162,9 +168,15 @@ export default function AgreementsBoard() {
             <label>اسم المتدرب<input value={form.traineeName} onChange={(e) => set({ traineeName: e.target.value })} /></label>
             <label>البريد الإلكتروني<input type="email" dir="ltr" value={form.traineeEmail} onChange={(e) => set({ traineeEmail: e.target.value })} /></label>
             <label>الجوال<input dir="ltr" inputMode="tel" value={form.traineePhone} onChange={(e) => set({ traineePhone: e.target.value })} /></label>
-            <label>الرخصة المستهدفة
+            <label>نوع الخدمة
+              <select value={form.service} onChange={(e) => pickService(e.target.value as ServiceType)}>
+                {(Object.keys(SERVICE_LABEL) as ServiceType[]).map((k) => <option key={k} value={k}>{SERVICE_LABEL[k]}</option>)}
+              </select>
+              {form.service === "post_license" && <small>للمرخّصين: إشراف شهري يغطي 5٪ من ساعات العمل، بباقات 1 أو 4 أو 7 ساعات.</small>}
+            </label>
+            <label>{form.service === "post_license" ? "رخصة المتدرب" : "الرخصة المستهدفة"}
               <select value={form.license} onChange={(e) => pickLicense(e.target.value as TraineeLicense)}>
-                {(Object.keys(LICENSES) as TraineeLicense[]).map((k) => <option key={k} value={k}>{LICENSES[k].label}</option>)}
+                {licensesFor(form.service).map((k) => <option key={k} value={k}>{LICENSES[k].label}</option>)}
               </select>
             </label>
             <label>المشرف
@@ -181,7 +193,7 @@ export default function AgreementsBoard() {
                 {(Object.keys(TIER_LABEL) as SupervisorTier[]).map((k) => <option key={k} value={k}>{TIER_LABEL[k]}</option>)}
               </select>
             </label>
-            <label>{LICENSES[form.license].perMonth ? "ساعات الإشراف شهريًا" : "ساعات الإشراف"}<input type="number" min={1} value={form.hours} onChange={(e) => set({ hours: Number(e.target.value) })} /><small>تلقائي حسب الرخصة، وتقدر تعدّله.</small></label>
+            <label>{isMonthly(pricing) ? "ساعات الإشراف شهريًا" : "ساعات الإشراف"}<input type="number" min={1} value={form.hours} onChange={(e) => set({ hours: Number(e.target.value) })} /><small>{isMonthly(pricing) ? `الباقات ${POST_LICENSE_PACKAGES.join(" أو ")} ساعات شهريًا، وتقدر تعدّلها.` : "تلقائي حسب الرخصة، وتقدر تعدّله."}</small></label>
             <label>المدة بالأشهر<input type="number" min={1} max={36} value={form.months} onChange={(e) => set({ months: Number(e.target.value) })} /><small>تلقائي حسب الرخصة، وتقدر تعدّله.</small></label>
             <label>سعر الساعة للمتدرب قبل الضريبة
               <input type="number" min={0} step="0.01" value={form.clientRate} onChange={(e) => set({ clientRate: Number(e.target.value) })} />
@@ -235,7 +247,7 @@ export default function AgreementsBoard() {
               <div className="ag-item">
                 <div>
                   <h4>{o.trainee.name} <span className={`ag-pill ${pill}`}>{agreementHeld(o) ? "قبل العرض، بانتظار إرسال الاتفاقية" : STATUS_LABEL[o.status]}</span></h4>
-                  <p>{o.quoteNo} · {LICENSES[o.pricing.license].label} · المشرف {o.supervisor.name} · {money(tt.monthly)} ر.س شهريًا × {o.pricing.months} · الإجمالي {money(tt.total)} ر.س</p>
+                  <p>{o.quoteNo} · {serviceTitle(o.pricing)} · المشرف {o.supervisor.name} · {money(tt.monthly)} ر.س شهريًا × {o.pricing.months} · الإجمالي {money(tt.total)} ر.س</p>
                   <p dir="ltr" style={{ textAlign: "right" }}>{o.trainee.email} · {o.trainee.phone}</p>
                   {o.driveError && <p style={{ color: "#a61d1d" }}>تعذّر الحفظ في Google Drive.</p>}
                   {o.provisionNote && <p style={{ color: "#9a5b00" }}>{o.provisionNote}</p>}

@@ -3,6 +3,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { FieldValue } from "firebase-admin/firestore";
 import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { ADMIN_EMAIL } from "@/lib/agreements/model";
+import { initialTargets, POST_LICENSE_LABEL } from "@/lib/postLicense";
 import { ACCOUNTANTS } from "@/lib/auth/accountantPolicy";
 import { assistantCanAccessSupervisor, type AssistantAccess } from "@/lib/auth/assistantPolicy";
 import { AssistantError, assistantAudit, liveAssistant } from "@/lib/auth/assistantOperations";
@@ -26,7 +27,7 @@ export function stagesFor(status: IntakeStatus) {
   return { lifecycleStage: "post_interview", onboardingStage: "admin_review" };
 }
 
-export type QuoteSeed = { traineeId: string; name: string; email: string; phone: string; license: string; supervisorId: string; supervisorName: string; orderRef: string; createdBy: string; createdByName: string };
+export type QuoteSeed = { traineeId: string; name: string; email: string; phone: string; license: string; service?: string; supervisorId: string; supervisorName: string; orderRef: string; createdBy: string; createdByName: string };
 
 export function createQuoteRequest(tx: FirebaseFirestore.Transaction, seed: QuoteSeed, now: string) {
   const ref = adminDb.collection(QUOTE_REQUESTS).doc();
@@ -39,7 +40,7 @@ export function createQuoteRequest(tx: FirebaseFirestore.Transaction, seed: Quot
 }
 
 /** Accountants and the admin learn about a new quote request by email; failures never block the request. */
-export async function notifyQuoteRequest(seed: Pick<QuoteSeed, "name" | "supervisorName" | "license" | "orderRef">) {
+export async function notifyQuoteRequest(seed: Pick<QuoteSeed, "name" | "supervisorName" | "license" | "service" | "orderRef">) {
   const accountants = await adminDb.collection(ACCOUNTANTS).where("active", "==", true).limit(20).get();
   const to = [...new Set([ADMIN_EMAIL, ...accountants.docs.map((d) => String(d.data().email || "").trim().toLowerCase()).filter(Boolean)])];
   try {
@@ -47,7 +48,7 @@ export async function notifyQuoteRequest(seed: Pick<QuoteSeed, "name" | "supervi
       to, subject: `طلب عرض سعر جديد | ${seed.name}`, title: "طلب عرض سعر جديد",
       paragraphs: [
         `أبدى ${seed.name} رغبته في الاستمرار مع ${seed.supervisorName} بعد المقابلة الأولية.`,
-        `المسار: ${seed.license}${seed.orderRef ? ` — رقم طلب عصارة: ${seed.orderRef}` : ""}.`,
+        `المسار: ${seed.service === "post_license" ? `${POST_LICENSE_LABEL} · ` : ""}${seed.license}${seed.orderRef ? ` — رقم طلب عصارة: ${seed.orderRef}` : ""}.`,
         "الطلب ظاهر أعلى صفحة عروض الأسعار، وزر «إعداد العرض» يعبّئ بيانات المتدرب والمشرف.",
       ],
       button: { label: "فتح طلبات عروض الأسعار", url: `${appUrl()}/ar/finance` },
@@ -110,7 +111,7 @@ export async function openIntake(user: AssistantAccess, input: IntakeInput) {
     let quoteRequestId = "";
     if (status === "awaiting_quote") {
       quoteRequestId = createQuoteRequest(tx, {
-        traineeId: ref.id, name: input.name, email, phone, license: input.license, supervisorId: input.interviewSupervisorId,
+        traineeId: ref.id, name: input.name, email, phone, license: input.license, service: input.serviceType, supervisorId: input.interviewSupervisorId,
         supervisorName: String(interviewSupervisor?.data()?.name || ""), orderRef: input.orderRef, createdBy: user.id, createdByName: user.name,
       }, now);
       intake.quoteRequestId = quoteRequestId;
@@ -118,13 +119,12 @@ export async function openIntake(user: AssistantAccess, input: IntakeInput) {
     const stages = stagesFor(status);
     const decision = input.interviewDone ? { interviewSupervisorId: input.interviewSupervisorId, ...(input.wantsToContinue ? { traineeContinuationIntent: "continue" } : {}) } : {};
     if (current) {
-      tx.update(ref, { intake, ...stages, ...decision, ...(data?.createdByAssistant ? {} : { createdByAssistant: user.id }), updatedAt: now });
+      tx.update(ref, { intake, serviceType: input.serviceType, ...stages, ...decision, ...(data?.createdByAssistant ? {} : { createdByAssistant: user.id }), updatedAt: now });
     } else {
       tx.create(ref, {
-        name: input.name, email, phone, license: input.license, status: "onboarding", ...stages, ...decision,
+        name: input.name, email, phone, license: input.license, serviceType: input.serviceType, status: "onboarding", ...stages, ...decision,
         serviceAccessEnabled: false, currentSupervisorId: null, createdByAssistant: user.id, intake,
-        requiredHours: input.license === "QBA" ? 2000 : 1000, fieldworkTargetHours: input.license === "QBA" ? 2000 : 1000,
-        supervisionTargetHours: input.license === "QBA" ? 100 : 50, totalHours: 0, totalIndividualHours: 0, totalGroupHours: 0, createdAt: now, updatedAt: now,
+        ...initialTargets(input.license, input.serviceType), totalHours: 0, totalIndividualHours: 0, totalGroupHours: 0, createdAt: now, updatedAt: now,
       });
       tx.create(keyFor("email", email), { kind: "email", value: email, traineeId: ref.id });
       tx.create(keyFor("phone", phone), { kind: "phone", value: phone, traineeId: ref.id });
@@ -140,7 +140,7 @@ export async function openIntake(user: AssistantAccess, input: IntakeInput) {
 
   let emailed = false;
   if (status === "awaiting_quote") {
-    await notifyQuoteRequest({ name: input.name, supervisorName: result.interviewSupervisorName, license: input.license, orderRef: input.orderRef });
+    await notifyQuoteRequest({ name: input.name, supervisorName: result.interviewSupervisorName, license: input.license, service: input.serviceType, orderRef: input.orderRef });
   } else {
     const lines = status === "awaiting_booking"
       ? ["تم تأكيد طلب المقابلة الأولية الخاص بك.", "فعّل حسابك وعيّن كلمة المرور، ثم احجز موعد المقابلة من صفحتك مع أحد المشرفين المتاحين لك.", "تشمل الرسوم مقابلتين أوليتين."]
@@ -208,7 +208,7 @@ export function applyIntakeDecision(tx: FirebaseFirestore.Transaction, trainee: 
   }
   const seed: QuoteSeed = {
     traineeId: trainee.id, name: String(data.name || ""), email: String(data.email || ""), phone: String(data.phone || ""), license: String(data.license || ""),
-    supervisorId, supervisorName: supervisorDisplay, orderRef: intake.orderRef, createdBy: intake.createdBy, createdByName: intake.createdByName,
+    service: String(data.serviceType || "fieldwork"), supervisorId, supervisorName: supervisorDisplay, orderRef: intake.orderRef, createdBy: intake.createdBy, createdByName: intake.createdByName,
   };
   const quoteRequestId = createQuoteRequest(tx, seed, now);
   tx.update(trainee.ref, { "intake.status": "awaiting_quote", "intake.quoteRequestId": quoteRequestId, "intake.updatedAt": now, ...stagesFor("awaiting_quote"), updatedAt: now });

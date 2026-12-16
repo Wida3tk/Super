@@ -158,7 +158,7 @@ export async function recordIntakeInterview(user: AssistantAccess, traineeId: st
     let seed = null;
     if (wantsToContinue) {
       seed = { traineeId: record.id, name: String(data.name || ""), email: String(data.email || ""), phone: String(data.phone || ""), license: String(data.license || ""),
-        supervisorId, supervisorName: name, orderRef: intake.orderRef, createdBy: user.id, createdByName: user.name };
+        service: String(data.serviceType || "fieldwork"), supervisorId, supervisorName: name, orderRef: intake.orderRef, createdBy: user.id, createdByName: user.name };
       update["intake.quoteRequestId"] = createQuoteRequest(tx, seed, now);
     }
     tx.update(record.ref, update);
