@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { arabicDate, arabicTime, DEFAULT_TIME, type Meeting } from "@/lib/meetings/model";
+import { arabicDate, arabicTime, CERTIFICATES_ON_HOLD, DEFAULT_TIME, type Meeting } from "@/lib/meetings/model";
 import "@/styles/meetings.css";
 
 type Sup = { id: string; name: string };
@@ -60,7 +60,7 @@ export default function MeetingsAdmin() {
           <div className="mt-chips">
             {m.meetLink ? <a href={m.meetLink} target="_blank" rel="noreferrer" className="mt-chip is-ok">رابط Meet</a> : <span className="mt-chip is-bad">{m.calendarError || "بدون رابط"}</span>}
             {m.reminderSentFor === m.date ? <span className="mt-chip is-ok">أُرسل التذكير</span> : !isStarted && <span className="mt-chip">التذكير قبلها بيوم</span>}
-            {m.attendanceSavedAt && <span className="mt-chip is-ok">الحضور {m.attendees.length} · الشهادات {data.issued[m.id] || 0}</span>}
+            {m.attendanceSavedAt && <span className="mt-chip is-ok">الحضور {m.attendees.length}{CERTIFICATES_ON_HOLD ? "" : ` · الشهادات ${data.issued[m.id] || 0}`}</span>}
           </div>
         </div>
         <div className="mt-actions">
@@ -86,9 +86,9 @@ export default function MeetingsAdmin() {
               ))}
               {m.attendees.filter((id) => !names.has(id)).map((id) => <label key={id} className="is-on"><input type="checkbox" checked={marks.has(id)} onChange={() => setMarks((old) => { const next = new Set(old); if (next.has(id)) next.delete(id); else next.add(id); return next; })} />مشرف سابق</label>)}
             </div>
-            <p className="mt-muted">الحفظ يصدر شهادة حضور تلقائيًا لكل مشرف حاضر لم تصدر له شهادة، ويرسلها لبريده. إزالة مشرف تلغي شهادته.</p>
+            <p className="mt-muted">{CERTIFICATES_ON_HOLD ? "الشهادات موقوفة حتى اعتماد القالب؛ الحفظ يسجّل الحضور فقط ولا يرسل شيئًا للمشرفين." : "الحفظ يصدر شهادة حضور تلقائيًا لكل مشرف حاضر لم تصدر له شهادة، ويرسلها لبريده. إزالة مشرف تلغي شهادته."}</p>
             <button type="button" className="is-primary" disabled={!!busy} onClick={() => void post({ action: "attendance", id: m.id, supervisorIds: [...marks] }, `att-${m.id}`).then((ok) => ok && setOpen(""))}>
-              {busy === `att-${m.id}` ? "جارٍ الحفظ وإصدار الشهادات…" : "حفظ الحضور وإصدار الشهادات"}
+              {CERTIFICATES_ON_HOLD ? (busy === `att-${m.id}` ? "جارٍ الحفظ…" : "حفظ الحضور") : busy === `att-${m.id}` ? "جارٍ الحفظ وإصدار الشهادات…" : "حفظ الحضور وإصدار الشهادات"}
             </button>
           </div>
         )}
@@ -107,7 +107,7 @@ export default function MeetingsAdmin() {
       {editing && (
         <form className="mt-card mt-form" onSubmit={(e) => { e.preventDefault(); void post({ action: editing.id ? "update" : "create", ...editing }, "save").then((ok) => ok && setEditing(null)); }}>
           <h3>{editing.id ? "تعديل اللقاء أو تأجيله" : "لقاء جديد"}</h3>
-          <label>عنوان التدريب<input required maxLength={160} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} placeholder="يظهر في الشهادة" /></label>
+          <label>عنوان التدريب<input required maxLength={160} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} placeholder={CERTIFICATES_ON_HOLD ? "عنوان اللقاء" : "يظهر في الشهادة"} /></label>
           <label>التاريخ<input required type="date" min={data.today} value={editing.date} onChange={(e) => setEditing({ ...editing, date: e.target.value })} /></label>
           <label>الوقت<input required type="time" value={editing.time} onChange={(e) => setEditing({ ...editing, time: e.target.value })} /></label>
           <div className="mt-actions"><button type="submit" className="is-primary" disabled={!!busy}>{busy === "save" ? "جارٍ الحفظ…" : "حفظ"}</button><button type="button" onClick={() => setEditing(null)}>إلغاء</button></div>

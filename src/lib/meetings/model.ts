@@ -8,6 +8,8 @@ export const MEETING_CERTIFICATES = "meetingCertificates";
 export const DEFAULT_TIME = "20:00";
 export const MEETING_MINUTES = 60;
 export const CERTIFICATE_HOURS = 0.5;
+/** Certificates wait for the approved template: attendance is saved without issuing or emailing them. Saving attendance again once this is false issues them. */
+export const CERTIFICATES_ON_HOLD = true;
 
 export type MeetingStatus = "scheduled" | "cancelled";
 export type Meeting = {

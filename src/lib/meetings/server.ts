@@ -6,7 +6,7 @@ import { sendAgreementEmail } from "@/lib/email/emailService";
 import { recordOperationalFailure } from "@/lib/operations/monitoring";
 import { certificateFileName, certificatePdf, type CertificateData } from "./certificate";
 import {
-  addDays, arabicDate, arabicTime, certificateId, certificateNumber, CERTIFICATE_HOURS, MEETING_CERTIFICATES, MEETING_MINUTES, MEETINGS,
+  addDays, arabicDate, arabicTime, certificateId, certificateNumber, CERTIFICATE_HOURS, CERTIFICATES_ON_HOLD, MEETING_CERTIFICATES, MEETING_MINUTES, MEETINGS,
   meetingStart, meetingStarted, plannedMeetings, riyadhToday, DEFAULT_TIME, type Meeting,
 } from "./model";
 
@@ -32,7 +32,7 @@ export async function attachMeetLink(meeting: Meeting) {
     const start = meetingStart(meeting);
     const event = await createCalendarEvent({
       summary: meeting.title,
-      description: "اللقاء الشهري لمشرفي سلوكيرا. تُصدر شهادة حضور لكل مشرف يُسجَّل حضوره.",
+      description: CERTIFICATES_ON_HOLD ? "اللقاء الشهري لمشرفي سلوكيرا." : "اللقاء الشهري لمشرفي سلوكيرا. تُصدر شهادة حضور لكل مشرف يُسجَّل حضوره.",
       startDateTime: `${meeting.date}T${meeting.time}:00+03:00`,
       endDateTime: new Date(start.getTime() + MEETING_MINUTES * 60000).toISOString(),
       attendeeEmails: [...new Set([...people.map((p) => p.email), adminEmail()].filter(Boolean))],
@@ -112,7 +112,7 @@ export async function sendMeetingReminder(meeting: Meeting) {
     try {
       await sendAgreementEmail({
         to: person.email, subject: `تذكير: ${meeting.title}`, title: `أهلًا ${person.name}`,
-        paragraphs: [`نذكّرك بـ«${meeting.title}» ${when} بتوقيت الرياض.`, "تصدر شهادة حضور بنصف ساعة تدريبية لكل من يُسجَّل حضوره، وتجدها في صفحة «اللقاءات الشهرية»."],
+        paragraphs: [`نذكّرك بـ«${meeting.title}» ${when} بتوقيت الرياض.`, ...(CERTIFICATES_ON_HOLD ? [] : ["تصدر شهادة حضور بنصف ساعة تدريبية لكل من يُسجَّل حضوره، وتجدها في صفحة «اللقاءات الشهرية»."])],
         button: meeting.meetLink ? { label: "دخول اللقاء", url: meeting.meetLink } : { label: "اللقاءات الشهرية", url: `${appUrl()}/ar/supervisor-dashboard?section=meetings` },
       });
       sent++;
@@ -127,7 +127,7 @@ export async function sendMeetingReminder(meeting: Meeting) {
   await batch.commit();
   if (adminEmail()) await sendAgreementEmail({
     to: adminEmail(), subject: `تذكير: ${meeting.title}`, title: "تذكير اللقاء الشهري",
-    paragraphs: [`«${meeting.title}» ${when}.`, `وصل التذكير إلى ${sent} مشرفًا. سجّل الحضور بعد اللقاء من صفحة «اللقاءات الشهرية» لتصدر الشهادات تلقائيًا.`],
+    paragraphs: [`«${meeting.title}» ${when}.`, `وصل التذكير إلى ${sent} مشرفًا. سجّل الحضور بعد اللقاء من صفحة «اللقاءات الشهرية»${CERTIFICATES_ON_HOLD ? "" : " لتصدر الشهادات تلقائيًا"}.`],
     button: meeting.meetLink ? { label: "دخول اللقاء", url: meeting.meetLink } : { label: "اللقاءات الشهرية", url: `${appUrl()}/ar/admin/meetings` },
   }).catch((error) => console.error("[meetings] admin reminder:", error));
   return sent;
@@ -161,6 +161,10 @@ export async function saveAttendance(id: string, supervisorIds: string[], actor:
   // Keep past attendees even if withdrawn since; new marks must be invited supervisors.
   const attendees = [...new Set(supervisorIds)].filter((sid) => people.has(sid) || meeting.attendees.includes(sid));
   const now = new Date().toISOString();
+  if (CERTIFICATES_ON_HOLD) {
+    await ref.update({ attendees, attendanceSavedAt: now, attendanceSavedBy: actor, updatedAt: now });
+    return { attendees: attendees.length, issued: 0, emailed: 0 };
+  }
   const existing = await certificatesCol().where("meetingId", "==", id).get();
   const byId = new Map(existing.docs.map((d) => [d.id, d.data()]));
   let seq = existing.size;
