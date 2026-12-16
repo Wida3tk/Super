@@ -9,7 +9,7 @@ type Data = { meetings: (Meeting & { calendarError?: string | null; reminderSent
 
 const started = (m: Pick<Meeting, "date" | "time">) => new Date(`${m.date}T${m.time}:00+03:00`).getTime() <= Date.now();
 
-/** Admin: schedule monthly meetings, send the reminder, record attendance and issue certificates. */
+/** Admin: schedule monthly meetings, send the reminder, record attendance (during or after) and send certificates separately. */
 export default function MeetingsAdmin() {
   const [data, setData] = useState<Data | null>(null);
   const [msg, setMsg] = useState<{ ok: boolean; text: string } | null>(null);
@@ -50,6 +50,7 @@ export default function MeetingsAdmin() {
 
   const row = (m: Data["meetings"][number]) => {
     const isStarted = started(m);
+    const pending = Math.max(0, m.attendees.length - (data.issued[m.id] || 0));
     const shown = data.supervisors.filter((s) => !query || s.name.includes(query.trim()));
     return (
       <li key={m.id} className="mt-admin-row">
@@ -60,7 +61,8 @@ export default function MeetingsAdmin() {
           <div className="mt-chips">
             {m.meetLink ? <a href={m.meetLink} target="_blank" rel="noreferrer" className="mt-chip is-ok">رابط Meet</a> : <span className="mt-chip is-bad">{m.calendarError || "بدون رابط"}</span>}
             {m.reminderSentFor === m.date ? <span className="mt-chip is-ok">أُرسل التذكير</span> : !isStarted && <span className="mt-chip">التذكير قبلها بيوم</span>}
-            {m.attendanceSavedAt && <span className="mt-chip is-ok">الحضور {m.attendees.length}{CERTIFICATES_ON_HOLD ? "" : ` · الشهادات ${data.issued[m.id] || 0}`}</span>}
+            {m.attendanceSavedAt && <span className="mt-chip is-ok">الحضور {m.attendees.length}</span>}
+            {m.attendanceSavedAt && !CERTIFICATES_ON_HOLD && <span className={`mt-chip ${pending ? "" : "is-ok"}`}>الشهادات {data.issued[m.id] || 0}{pending ? ` · ${pending} لم تُرسل` : ""}</span>}
           </div>
         </div>
         <div className="mt-actions">
@@ -68,6 +70,9 @@ export default function MeetingsAdmin() {
           {!isStarted && <button type="button" disabled={!!busy} onClick={() => { if (confirm(`إرسال تذكير «${m.title}» الآن لكل المشرفين؟`)) void post({ action: "remind", id: m.id }, `remind-${m.id}`); }}>{busy === `remind-${m.id}` ? "جارٍ الإرسال…" : "إرسال التذكير الآن"}</button>}
           {!m.attendanceSavedAt && <button type="button" disabled={!!busy} onClick={() => setEditing({ id: m.id, title: m.title, date: m.date, time: m.time })}>تعديل أو تأجيل</button>}
           {isStarted && <button type="button" className="is-primary" disabled={!!busy} onClick={() => openAttendance(m)}>{open === m.id ? "إغلاق الحضور" : m.attendanceSavedAt ? "تعديل الحضور" : "تسجيل الحضور"}</button>}
+          {m.attendanceSavedAt && m.attendees.length > 0 && (CERTIFICATES_ON_HOLD
+            ? <button type="button" disabled title="الشهادات موقوفة حتى اعتماد القالب">إرسال الشهادات · بانتظار القالب</button>
+            : pending > 0 && <button type="button" disabled={!!busy} onClick={() => { if (confirm(`إرسال شهادة الحضور لـ ${pending} مشرف بالبريد الآن؟`)) void post({ action: "certificates", id: m.id }, `cert-${m.id}`); }}>{busy === `cert-${m.id}` ? "جارٍ الإرسال…" : `إرسال الشهادات (${pending})`}</button>)}
           {!isStarted && <button type="button" className="is-danger" disabled={!!busy} onClick={() => { if (confirm("إلغاء هذا اللقاء؟ يُحذف من تقويم المدعوين.")) void post({ action: "cancel", id: m.id }, `cancel-${m.id}`); }}>إلغاء</button>}
         </div>
         {open === m.id && (
@@ -86,9 +91,9 @@ export default function MeetingsAdmin() {
               ))}
               {m.attendees.filter((id) => !names.has(id)).map((id) => <label key={id} className="is-on"><input type="checkbox" checked={marks.has(id)} onChange={() => setMarks((old) => { const next = new Set(old); if (next.has(id)) next.delete(id); else next.add(id); return next; })} />مشرف سابق</label>)}
             </div>
-            <p className="mt-muted">{CERTIFICATES_ON_HOLD ? "الشهادات موقوفة حتى اعتماد القالب؛ الحفظ يسجّل الحضور فقط ولا يرسل شيئًا للمشرفين." : "الحفظ يصدر شهادة حضور تلقائيًا لكل مشرف حاضر لم تصدر له شهادة، ويرسلها لبريده. إزالة مشرف تلغي شهادته."}</p>
-            <button type="button" className="is-primary" disabled={!!busy} onClick={() => void post({ action: "attendance", id: m.id, supervisorIds: [...marks] }, `att-${m.id}`).then((ok) => ok && setOpen(""))}>
-              {CERTIFICATES_ON_HOLD ? (busy === `att-${m.id}` ? "جارٍ الحفظ…" : "حفظ الحضور") : busy === `att-${m.id}` ? "جارٍ الحفظ وإصدار الشهادات…" : "حفظ الحضور وإصدار الشهادات"}
+            <p className="mt-muted">الحفظ يسجّل الحضور فقط ولا يرسل شيئًا للمشرفين، ويمكنك الحفظ أكثر من مرة أثناء اللقاء كلما دخل أحد. ترسل الشهادات بعد اللقاء من زر «إرسال الشهادات».</p>
+            <button type="button" className="is-primary" disabled={!!busy} onClick={() => void post({ action: "attendance", id: m.id, supervisorIds: [...marks] }, `att-${m.id}`)}>
+              {busy === `att-${m.id}` ? "جارٍ الحفظ…" : "حفظ الحضور"}
             </button>
           </div>
         )}

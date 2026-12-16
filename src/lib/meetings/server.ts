@@ -127,7 +127,7 @@ export async function sendMeetingReminder(meeting: Meeting) {
   await batch.commit();
   if (adminEmail()) await sendAgreementEmail({
     to: adminEmail(), subject: `تذكير: ${meeting.title}`, title: "تذكير اللقاء الشهري",
-    paragraphs: [`«${meeting.title}» ${when}.`, `وصل التذكير إلى ${sent} مشرفًا. سجّل الحضور بعد اللقاء من صفحة «اللقاءات الشهرية»${CERTIFICATES_ON_HOLD ? "" : " لتصدر الشهادات تلقائيًا"}.`],
+    paragraphs: [`«${meeting.title}» ${when}.`, `وصل التذكير إلى ${sent} مشرفًا. سجّل الحضور من صفحة «اللقاءات الشهرية»${CERTIFICATES_ON_HOLD ? "" : "، ثم أرسل الشهادات بعد نهاية اللقاء"}.`],
     button: meeting.meetLink ? { label: "دخول اللقاء", url: meeting.meetLink } : { label: "اللقاءات الشهرية", url: `${appUrl()}/ar/admin/meetings` },
   }).catch((error) => console.error("[meetings] admin reminder:", error));
   return sent;
@@ -147,8 +147,8 @@ export async function runMeetingReminders(today = riyadhToday()) {
 }
 
 /**
- * Saves who attended and issues a certificate to each new attendee (emailed with the PDF).
- * Removing someone revokes their certificate.
+ * Saves who attended; it can be saved again during the meeting as people join. Sends nothing.
+ * Removing someone revokes a certificate already sent to them.
  */
 export async function saveAttendance(id: string, supervisorIds: string[], actor: string) {
   const ref = meetingsCol().doc(id);
@@ -161,16 +161,32 @@ export async function saveAttendance(id: string, supervisorIds: string[], actor:
   // Keep past attendees even if withdrawn since; new marks must be invited supervisors.
   const attendees = [...new Set(supervisorIds)].filter((sid) => people.has(sid) || meeting.attendees.includes(sid));
   const now = new Date().toISOString();
-  if (CERTIFICATES_ON_HOLD) {
-    await ref.update({ attendees, attendanceSavedAt: now, attendanceSavedBy: actor, updatedAt: now });
-    return { attendees: attendees.length, issued: 0, emailed: 0 };
-  }
+  const existing = await certificatesCol().where("meetingId", "==", id).get();
+  const batch = adminDb.batch();
+  for (const d of existing.docs) if (d.data().status === "issued" && !attendees.includes(String(d.data().supervisorId)))
+    batch.update(d.ref, { status: "revoked", revokedAt: now, revokedBy: actor });
+  batch.update(ref, { attendees, attendanceSavedAt: now, attendanceSavedBy: actor, updatedAt: now });
+  await batch.commit();
+  return { attendees: attendees.length };
+}
+
+/** Issues and emails a certificate to each recorded attendee who has none yet; the admin runs it after the meeting. */
+export async function sendCertificates(id: string, actor: string) {
+  if (CERTIFICATES_ON_HOLD) return { error: "CERTIFICATES_ON_HOLD" as const };
+  const ref = meetingsCol().doc(id);
+  const current = await ref.get();
+  if (!current.exists) return { error: "NOT_FOUND" as const };
+  const meeting = asMeeting(current);
+  if (meeting.status !== "scheduled") return { error: "CANCELLED" as const };
+  if (!meeting.attendees.length) return { error: "NO_ATTENDANCE" as const };
+  const people = new Map((await invitedSupervisors()).map((p) => [p.id, p]));
+  const now = new Date().toISOString();
   const existing = await certificatesCol().where("meetingId", "==", id).get();
   const byId = new Map(existing.docs.map((d) => [d.id, d.data()]));
   let seq = existing.size;
   const issue: { id: string; email: string; data: CertificateData }[] = [];
   const batch = adminDb.batch();
-  for (const sid of attendees) {
+  for (const sid of meeting.attendees) {
     const cid = certificateId(id, sid), prior = byId.get(cid);
     if (prior?.status === "issued") continue;
     const person = people.get(sid);
@@ -185,9 +201,7 @@ export async function saveAttendance(id: string, supervisorIds: string[], actor:
     });
     if (person) issue.push({ id: cid, email: person.email, data });
   }
-  for (const [cid, data] of byId) if (data.status === "issued" && !attendees.includes(String(data.supervisorId)))
-    batch.update(certificatesCol().doc(cid), { status: "revoked", revokedAt: now, revokedBy: actor });
-  batch.update(ref, { attendees, attendanceSavedAt: now, attendanceSavedBy: actor, updatedAt: now });
+  batch.update(ref, { certificatesSentAt: now, certificatesSentBy: actor, updatedAt: now });
   await batch.commit();
 
   let emailed = 0;
@@ -206,5 +220,5 @@ export async function saveAttendance(id: string, supervisorIds: string[], actor:
       await recordOperationalFailure({ service: "email", operation: "send_meeting_certificate", entityType: "meetingCertificate", entityId: item.id, error, retryPayload: { certificateId: item.id } }).catch(() => undefined);
     }
   }
-  return { attendees: attendees.length, issued: issue.length, emailed };
+  return { issued: issue.length, emailed };
 }

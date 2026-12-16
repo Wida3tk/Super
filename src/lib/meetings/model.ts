@@ -23,6 +23,7 @@ export type Meeting = {
   attendees: string[]; // supervisor ids marked present
   reminderSentFor?: string; // the date the reminder was sent for; a move re-arms it
   attendanceSavedAt?: string;
+  certificatesSentAt?: string;
   createdAt: string;
   updatedAt: string;
 };
