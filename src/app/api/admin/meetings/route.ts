@@ -5,7 +5,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/serverAuth";
 import { parseMeetingPatch, riyadhToday } from "@/lib/meetings/model";
 import {
-  attachMeetLink, cancelMeeting, certificatesCol, createMeeting, ensureSchedule, invitedSupervisors, listMeetings, meetingsCol, saveAttendance,
+  attachMeetLink, cancelMeeting, certificatesCol, createMeeting, ensureSchedule, invitedSupervisors, listMeetings, meetingsCol, saveAttendance, sendCertificates,
   sendMeetingReminder, updateMeeting,
 } from "@/lib/meetings/server";
 
@@ -15,6 +15,8 @@ const ERRORS: Record<string, [number, string]> = {
   CANCELLED: [409, "اللقاء ملغى."],
   NOT_STARTED: [409, "يُسجَّل الحضور بعد بدء اللقاء."],
   HAS_ATTENDANCE: [409, "سُجّل حضور لهذا اللقاء؛ لا يمكن إلغاؤه."],
+  NO_ATTENDANCE: [409, "سجّل الحضور أولًا."],
+  CERTIFICATES_ON_HOLD: [409, "الشهادات موقوفة حتى اعتماد القالب."],
 };
 const fail = (code: string) => NextResponse.json({ error: code, message: ERRORS[code]?.[1] || "تعذّر تنفيذ الإجراء." }, { status: ERRORS[code]?.[0] || 400 });
 
@@ -69,8 +71,13 @@ export async function POST(req: NextRequest) {
     if (!Array.isArray(body.supervisorIds) || !body.supervisorIds.every(validId) || body.supervisorIds.length > 300) return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
     const result = await saveAttendance(body.id, body.supervisorIds, actor);
     if ("error" in result) return fail(String(result.error));
-    const note = result.issued ? ` صدرت ${result.issued} شهادة جديدة وأُرسلت ${result.emailed} بالبريد.` : "";
-    return NextResponse.json({ success: true, message: `حُفظ الحضور (${result.attendees}).${note}`, warning: result.emailed < result.issued ? "تعذّر إرسال بعض الشهادات بالبريد؛ تبقى متاحة في صفحة المشرف." : "" });
+    return NextResponse.json({ success: true, message: `حُفظ الحضور (${result.attendees}).` });
+  }
+  if (body.action === "certificates") {
+    const result = await sendCertificates(body.id, actor);
+    if ("error" in result) return fail(String(result.error));
+    if (!result.issued) return NextResponse.json({ success: true, message: "كل الحاضرين لديهم شهادات من قبل." });
+    return NextResponse.json({ success: true, message: `صدرت ${result.issued} شهادة وأُرسلت ${result.emailed} بالبريد.`, warning: result.emailed < result.issued ? "تعذّر إرسال بعض الشهادات بالبريد؛ تبقى متاحة في صفحة المشرف." : "" });
   }
   return NextResponse.json({ error: "ACTION_NOT_ALLOWED" }, { status: 400 });
 }
