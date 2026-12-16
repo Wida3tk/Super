@@ -68,6 +68,12 @@ export const SHEET_TEMPLATES: Record<string, { label: string; file: string }[]> 
   prompting: [{ label: "بيانات تحليل المهمة TA", file: "/competency-sheets/task-analysis.pdf" }],
 };
 
+/** Consent letter templates the candidate downloads, signs and uploads in the matching document slot. */
+export const DOCUMENT_TEMPLATES: Record<string, { label: string; file: string }[]> = {
+  consentFamily: [{ label: "خطاب موافقة الأسرة (عربي وإنجليزي)", file: "/competency-sheets/consent-family.pdf" }],
+  consentCenter: [{ label: "خطاب موافقة المركز", file: "/competency-sheets/consent-center.pdf" }],
+};
+
 /** The evaluator's task list (قائمة مهام تقييم الكفاءة): confirmed before the interview, and after it. */
 export const INTERVIEW_CHECKS = {
   before: [
