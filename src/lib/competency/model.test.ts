@@ -1,6 +1,8 @@
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  INTERVIEW_ITEM_COUNT, SKILLS, isCandidateAssessment, addMonths, afterInterview, alertsOf, applyReview, boardStage, credentialValid,
+  DOCUMENT_TEMPLATES, INTERVIEW_ITEM_COUNT, SKILLS, isCandidateAssessment, addMonths, afterInterview, alertsOf, applyReview, boardStage, credentialValid,
   daysLeft, deadlineOf, isExpired, readiness, reachedInterview, requiredDocuments, workingDaysSince, type Assessment,
 } from "./model";
 
@@ -90,5 +92,16 @@ describe("checks", () => {
     expect(alertsOf(base({ stage: "review", reviewDueFrom: "2026-11-19" }), "2026-12-01")).toContain("late_review");
     expect(alertsOf(base({ stage: "upload" }), "2027-01-20")).toContain("deadline_soon");
     expect(alertsOf(base({ stage: "new", evaluatorId: null }), "2026-11-02")).toContain("link");
+  });
+});
+
+describe("consent letter templates", () => {
+  it("offers a template for every consent letter slot, and the file ships", () => {
+    const slots = requiredDocuments({ intake: { employment: "part_time" } }).filter((d) => d.key.startsWith("consent"));
+    expect(slots.map((d) => d.key)).toEqual(["consentFamily", "consentCenter"]);
+    for (const d of slots) {
+      expect(DOCUMENT_TEMPLATES[d.key]?.length).toBeGreaterThan(0);
+      for (const t of DOCUMENT_TEMPLATES[d.key]) expect(existsSync(join(process.cwd(), "public", t.file))).toBe(true);
+    }
   });
 });

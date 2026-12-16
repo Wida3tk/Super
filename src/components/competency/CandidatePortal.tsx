@@ -7,7 +7,7 @@ import LogoutButton from "@/components/LogoutButton";
 import { ChatThread } from "@/components/messages/Chat";
 import {
   EMPLOYMENT_LABEL, MAX_INTERVIEWS, attemptsLabel, RESCHEDULE_HOURS, hoursUntil, MAX_VIDEO_MB, TRACK_LABEL, daysLeft, deadlineOf, interviewsUsed, isExpired, readiness,
-  requiredDocuments, SHEET_TEMPLATES, skillList, type Assessment, type Employment,
+  requiredDocuments, SHEET_TEMPLATES, DOCUMENT_TEMPLATES, skillList, type Assessment, type Employment,
 } from "@/lib/competency/model";
 import { UPLOAD_ERRORS, uploadCompetencyFile } from "@/lib/competency/uploadClient";
 import "@/styles/competency.css";
@@ -118,13 +118,16 @@ export default function CandidatePortal({ locale, assessment: a, evaluatorName, 
           <>
             <section className="cp-card" aria-label="المرفقات">
               <h2>المرفقات</h2>
-              <p>خطاب موافقة الأسرة مطلوب لجميع المتدربين، ويُضاف خطاب المركز إذا كنت موظفًا. اسم المشرف في خطاب المركز: أ. مصعب الزهراني (BCBA, LBA).</p>
+              <p>حمّل نموذج كل خطاب، واطبعه ووقّعه ثم ارفعه. خطاب موافقة الأسرة مطلوب لجميع المتدربين، ويُضاف خطاب المركز إذا كنت موظفًا. اسم المشرف في خطاب المركز: أ. مصعب الزهراني (BCBA, LBA).</p>
               {requiredDocuments(a).map((d) => {
                 const doc = a.documents?.[d.key];
                 const slot = `doc:${d.key}`;
                 return (
                   <div key={d.key} className="cp-item">
                     <div className="cp-item-top"><span><b>{d.title}</b>{d.hint && <small>{d.hint}</small>}</span><em className={`cp-chip ${doc ? "is-ok" : ""}`}>{doc ? "مرفوع ✓" : "مطلوب"}</em></div>
+                    {(DOCUMENT_TEMPLATES[d.key] || []).length > 0 && (
+                      <p className="cp-templates">النموذج المعتمد: {DOCUMENT_TEMPLATES[d.key].map((t, i) => <span key={t.file}>{i > 0 && " · "}<a href={t.file} target="_blank" rel="noreferrer" download>{t.label}</a></span>)}</p>
+                    )}
                     {progress[slot] !== undefined ? <Progress n={progress[slot]} /> : a.stage === "upload" && !expired && (
                       <label className={`cp-upload ${doc ? "is-done" : ""} ${uploading ? "is-disabled" : ""}`}>{doc ? `استبدال: ${doc.fileName}` : "اختيار الملف"}<input type="file" accept=".pdf,image/*,.docx,.xlsx" disabled={uploading} onChange={(e) => upload(slot, e.target.files?.[0])} /></label>
                     )}
