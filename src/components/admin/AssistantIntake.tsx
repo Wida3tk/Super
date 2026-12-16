@@ -1,17 +1,18 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { assistantFetch } from "@/lib/auth/assistantClient";
+import { POST_LICENSE_LABEL, postLicenseTag } from "@/lib/postLicense";
 
 type Supervisor = { id: string; name: string };
 export type FollowUp = { late: boolean; owner: "trainee" | "supervisor" | "accountant" | "assistant"; ownerLabel: string; reason: string; days: number };
 export type IntakeRow = {
-  id: string; name: string; email: string; orderRef: string; status: string; step: string; open: boolean; supervisorName: string; createdAt: string; updatedAt: string;
+  id: string; name: string; email: string; orderRef: string; status: string; license: string; serviceType: "fieldwork" | "post_license"; step: string; open: boolean; supervisorName: string; createdAt: string; updatedAt: string;
   followUp: FollowUp | null; bookingDate: string; supervisorScope: "all" | "list"; supervisorIds: string[]; bookedSupervisorId: string;
   can: { remind: boolean; record: boolean; cancel: boolean }; lastReminder: string; autoReminders: number; cancelReason: string;
 };
 export const isLate = (r: IntakeRow) => r.open && !!r.followUp?.late;
 
-const EMPTY = { name: "", email: "", phone: "", license: "QASP-S", orderRef: "", supervisorScope: "all", supervisorIds: [] as string[], interviewDone: false, interviewSupervisorId: "", wantsToContinue: false };
+const EMPTY = { name: "", email: "", phone: "", serviceType: "fieldwork", license: "QASP-S", orderRef: "", supervisorScope: "all", supervisorIds: [] as string[], interviewDone: false, interviewSupervisorId: "", wantsToContinue: false };
 const when = (iso: string) => (iso ? new Intl.DateTimeFormat("ar-SA-u-nu-latn-ca-gregory", { timeZone: "Asia/Riyadh", dateStyle: "medium" }).format(new Date(iso)) : "");
 
 /** The journey shown on every request card; each status lights the steps up to where it stands. */
@@ -116,7 +117,8 @@ export default function AssistantIntake({ supervisors, onChanged, onRows }: { su
         <label>الاسم<input required maxLength={200} value={form.name} onChange={(e) => set({ name: e.target.value })} /></label>
         <label>البريد<input required type="email" dir="ltr" value={form.email} onChange={(e) => set({ email: e.target.value })} /></label>
         <label>الجوال<input required dir="ltr" inputMode="tel" value={form.phone} onChange={(e) => set({ phone: e.target.value })} /></label>
-        <label>المسار<select value={form.license} onChange={(e) => set({ license: e.target.value })}><option>QASP-S</option><option>QBA</option></select></label>
+        <label>الخدمة<select value={form.serviceType} onChange={(e) => set({ serviceType: e.target.value, license: e.target.value === "fieldwork" && form.license === "ABAT" ? "QASP-S" : form.license })}><option value="fieldwork">إشراف الخبرة الميدانية</option><option value="post_license">{POST_LICENSE_LABEL}</option></select></label>
+        <label>{form.serviceType === "post_license" ? "رخصة المتدرب" : "المسار"}<select value={form.license} onChange={(e) => set({ license: e.target.value })}>{form.serviceType === "post_license" && <option>ABAT</option>}<option>QASP-S</option><option>QBA</option></select></label>
         <label>رقم طلب عصارة<input required maxLength={80} value={form.orderRef} onChange={(e) => set({ orderRef: e.target.value })} /></label>
       </div>
       <fieldset className="aw-fieldset">
@@ -179,6 +181,7 @@ export default function AssistantIntake({ supervisors, onChanged, onRows }: { su
           </p>}
           {r.status === "cancelled" && r.cancelReason && <p className="aw-follow"><span>سبب الإلغاء: {r.cancelReason}</span></p>}
           <div className="aw-intake-meta">
+            <span>الخدمة <b>{r.serviceType === "post_license" ? postLicenseTag(r.license) : r.license || "—"}</b></span>
             <span>طلب عصارة <b dir="ltr">{r.orderRef || "—"}</b></span>
             <span>المشرف <b>{r.supervisorName || "لم يُحدد"}</b></span>
             {r.bookingDate && r.status === "interview_booked" && <span>موعد المقابلة <b dir="ltr">{r.bookingDate}</b></span>}

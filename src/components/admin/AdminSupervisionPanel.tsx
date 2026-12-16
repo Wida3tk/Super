@@ -1289,10 +1289,11 @@ export default function AdminSupervisionPanel({
                     );
                     const targetHours = traineeRules(t).supervisionTarget;
                     const approvedHours = Number(t.totalIndividualHours || 0) + Number(t.totalGroupHours || 0);
-                    const pct = Math.min(
+                    // Post-licence trainees have no total supervision target.
+                    const pct = targetHours > 0 ? Math.min(
                       Math.round((approvedHours / targetHours) * 100),
                       100,
-                    );
+                    ) : 0;
                     const statusStyle = STATUS_COLORS[t.status];
                     return (
                       <tr
@@ -1401,7 +1402,7 @@ export default function AdminSupervisionPanel({
                             <span
                               style={{ fontSize: 11, color: COLORS.gray500 }}
                             >
-                              {approvedHours}/{targetHours} إشراف
+                              {targetHours ? `${approvedHours}/${targetHours} إشراف` : `${approvedHours} إشراف · بعد الرخصة 5٪`}
                             </span>
                           </div>
                         </td>

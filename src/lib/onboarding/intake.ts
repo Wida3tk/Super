@@ -54,7 +54,9 @@ export function intakeAllowsBooking(intake: Partial<Intake> | null | undefined, 
 }
 
 export type IntakeInput = {
-  name: string; email: string; phone: string; license: "QASP-S" | "QBA"; orderRef: string;
+  name: string; email: string; phone: string; license: "QASP-S" | "QBA" | "ABAT"; orderRef: string;
+  /** Fieldwork toward the licence, or supervision after it (ABAT is post-licence only). */
+  serviceType: "fieldwork" | "post_license";
   supervisorScope: "all" | "list"; supervisorIds: string[];
   interviewDone: boolean; interviewSupervisorId: string; wantsToContinue: boolean;
 };
@@ -68,7 +70,9 @@ export function parseIntakeInput(body: Record<string, unknown>): { value: Intake
   const name = text(body.name, 200), email = text(body.email, 200).toLowerCase(), phone = text(body.phone, 30);
   const orderRef = text(body.orderRef, 80);
   if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !phone) return { error: "INVALID_DATA" };
-  if (body.license !== "QASP-S" && body.license !== "QBA") return { error: "INVALID_DATA" };
+  const serviceType = body.serviceType === "post_license" ? "post_license" : "fieldwork";
+  const license = body.license;
+  if (license !== "QASP-S" && license !== "QBA" && !(license === "ABAT" && serviceType === "post_license")) return { error: "INVALID_DATA" };
   if (!orderRef) return { error: "ORDER_REQUIRED" };
   const supervisorScope = body.supervisorScope === "all" ? "all" : body.supervisorScope === "list" ? "list" : null;
   if (!supervisorScope) return { error: "INVALID_DATA" };
@@ -79,7 +83,7 @@ export function parseIntakeInput(body: Record<string, unknown>): { value: Intake
   const interviewDone = body.interviewDone === true;
   const interviewSupervisorId = interviewDone ? text(body.interviewSupervisorId, 200) : "";
   if (interviewDone && !docId(interviewSupervisorId)) return { error: "INTERVIEW_SUPERVISOR_REQUIRED" };
-  return { value: { name, email, phone, license: body.license, orderRef, supervisorScope, supervisorIds, interviewDone, interviewSupervisorId, wantsToContinue: interviewDone && body.wantsToContinue === true } };
+  return { value: { name, email, phone, license, serviceType, orderRef, supervisorScope, supervisorIds, interviewDone, interviewSupervisorId, wantsToContinue: interviewDone && body.wantsToContinue === true } };
 }
 
 /** Where a new request starts: booking, the trainee's decision, or straight to the accountant. */

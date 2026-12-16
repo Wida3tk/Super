@@ -87,7 +87,8 @@ export interface AdminStats {
 // ===========================
 
 // رخصة المتدرب
-export type License = "QASP-S" | "QBA";
+// ABAT appears only with post-licence supervision (serviceType "post_license").
+export type License = "QASP-S" | "QBA" | "ABAT";
 
 // حالة المتدرب
 export type TraineeStatus =

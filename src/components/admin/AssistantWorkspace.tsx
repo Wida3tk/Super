@@ -7,9 +7,10 @@ import AssistantIntake, { isLate, type IntakeRow } from "./AssistantIntake";
 import AssistantCompetency, { type CompetencyRow } from "./AssistantCompetency";
 import { ChatInbox, useUnreadMessages } from "@/components/messages/Chat";
 import { LIFECYCLE_STAGES, resolveLifecycleStage } from "@/lib/lifecycle/stages";
+import { postLicenseTag } from "@/lib/postLicense";
 
 type Tab = "requests" | "chats" | "trainees" | "competency" | "tools";
-type Trainee = { id: string; name: string; email: string; phone: string; license: string; status: string; lifecycleStage: string; currentSupervisorId: string };
+type Trainee = { id: string; name: string; email: string; phone: string; license: string; serviceType?: string; status: string; lifecycleStage: string; currentSupervisorId: string };
 type Supervisor = { id: string; name: string; email: string };
 type Account = { exists: boolean; lastSignIn: string; created: string; status: string; invitedAt: string; resetSentAt: string; inviteExpiresAt: string };
 type Detail = {
@@ -232,7 +233,7 @@ function Profile({ detail, supName, supervisors, busy, run, reload, reloadList }
           <h2>{t.name}</h2>
           <p><span dir="ltr">{t.email}</span> · <span dir="ltr">{t.phone}</span></p>
           <div className="aw-chips">
-            <span className="aw-chip">{t.license || "—"}</span>
+            <span className="aw-chip">{t.serviceType === "post_license" ? postLicenseTag(t.license) : t.license || "—"}</span>
             {stage && <span className="aw-stage" style={{ ["--c" as string]: stage.color }}>{stage.short}</span>}
             <span className="aw-chip">{t.currentSupervisorId ? `المشرف: ${supName.get(t.currentSupervisorId) || "—"}` : "بدون مشرف"}</span>
           </div>

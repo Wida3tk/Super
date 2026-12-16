@@ -3,6 +3,13 @@
 // opens the trainee's account. Pure logic only (no I/O) so it is testable.
 
 export type TraineeLicense = "QBA" | "QASP-S" | "ABAT";
+/** Fieldwork toward a licence, or supervision after it: 5% of each month's work hours, sold as a monthly package. */
+import type { ServiceType } from "@/lib/postLicense";
+export type { ServiceType };
+export const SERVICE_LABEL: Record<ServiceType, string> = { fieldwork: "إشراف الخبرة الميدانية", post_license: "إشراف بعد الرخصة 5%" };
+/** Monthly packages for post-licence supervision (sheet «نموذج الإشراف بعد الرخصة 2025»). */
+export const POST_LICENSE_PACKAGES = [1, 4, 7];
+export const POST_LICENSE_MONTHS = 12;
 export type SupervisorTier = "beginner" | "expert";
 export type OfferStatus =
   | "quote_sent" // waiting for the trainee to accept the quote
@@ -73,7 +80,9 @@ export const SUPERVISOR_CATALOG: Record<string, { credential: string; licenseNo:
 
 export type Pricing = {
   license: TraineeLicense;
-  /** Total supervision hours (for ABAT: hours per month). */
+  /** Missing on offers made before post-licence supervision existed: fieldwork (ABAT was always monthly). */
+  service?: ServiceType;
+  /** Total supervision hours (for a monthly service: hours per month). */
   hours: number;
   months: number;
   /** Price per hour to the trainee before VAT. */
@@ -84,6 +93,19 @@ export type Pricing = {
 
 const r2 = (n: number) => Math.round(n * 100) / 100;
 
+/** ABAT is only offered after the licence. */
+export const serviceOf = (p: Pick<Pricing, "license" | "service">): ServiceType => (p.license === "ABAT" || p.service === "post_license" ? "post_license" : "fieldwork");
+/** Hours are per month: post-licence supervision, ABAT included. */
+export const isMonthly = (p: Pick<Pricing, "license" | "service">) => serviceOf(p) === "post_license" || !!LICENSES[p.license]?.perMonth;
+/** Defaults for a new quote: the licence's fieldwork package, or one hour a month for 12 months after the licence. */
+export function defaultPackage(license: TraineeLicense, service: ServiceType) {
+  if (license === "ABAT" || service === "post_license") return { hours: POST_LICENSE_PACKAGES[0], months: POST_LICENSE_MONTHS };
+  return { hours: LICENSES[license].supervisionHours, months: LICENSES[license].months };
+}
+/** «إشراف بعد الرخصة 5% · فني تحليل السلوك ABAT» */
+export const serviceTitle = (p: Pick<Pricing, "license" | "service">) =>
+  serviceOf(p) === "post_license" ? `${SERVICE_LABEL.post_license} · ${LICENSES[p.license]?.label || p.license}` : LICENSES[p.license]?.label || p.license;
+
 /** The suggested client rate: supervisor rate plus the platform commission, or the ABAT flat rate. */
 export function suggestedClientRate(license: TraineeLicense, supervisorRate: number | null, commission = DEFAULT_COMMISSION) {
   if (license === "ABAT") return ABAT_CLIENT_RATE;
@@ -91,7 +113,7 @@ export function suggestedClientRate(license: TraineeLicense, supervisorRate: num
 }
 
 export function totals(p: Pricing) {
-  const totalHours = LICENSES[p.license].perMonth ? p.hours * p.months : p.hours;
+  const totalHours = isMonthly(p) ? p.hours * p.months : p.hours;
   const gross = r2(totalHours * p.clientRate);
   const subtotal = r2(Math.max(0, gross - (p.discount || 0)));
   const vat = r2(subtotal * VAT_RATE);
@@ -105,11 +127,14 @@ export function totals(p: Pricing) {
 export function pricingErrors(p: Pricing): string[] {
   const errors: string[] = [];
   if (!LICENSES[p.license]) errors.push("الرخصة غير معروفة");
+  if (p.service && p.service !== "fieldwork" && p.service !== "post_license") errors.push("نوع الخدمة غير معروف");
+  if (p.license === "ABAT" && p.service === "fieldwork") errors.push("رخصة ABAT متاحة للإشراف بعد الرخصة فقط");
+  if (isMonthly(p) && p.hours > 31) errors.push("ساعات الإشراف الشهرية غير صحيحة");
   if (!(p.hours > 0) || p.hours > 2000) errors.push("عدد الساعات غير صحيح");
   if (!Number.isInteger(p.months) || p.months < 1 || p.months > 36) errors.push("المدة غير صحيحة");
   if (!(p.clientRate > 0) || p.clientRate > 1000) errors.push("سعر الساعة غير صحيح");
   if (!(p.discount >= 0)) errors.push("الخصم غير صحيح");
-  else if (p.license && LICENSES[p.license] && p.discount >= r2((LICENSES[p.license].perMonth ? p.hours * p.months : p.hours) * p.clientRate))
+  else if (p.license && LICENSES[p.license] && p.discount >= r2((isMonthly(p) ? p.hours * p.months : p.hours) * p.clientRate))
     errors.push("الخصم أكبر من المبلغ");
   return errors;
 }

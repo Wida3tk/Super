@@ -1117,10 +1117,9 @@ export default function SupervisionHours({
               </p>
               <p style={{ fontSize: 12, color: COLORS.gray500 }}>
                 {selectedTrainee.license} ·{" "}
-                {traineeRules(selectedTrainee).label} ·{" "}
-                {traineeRules(selectedTrainee).total} ساعة خبرة ·{" "}
-                {traineeRules(selectedTrainee).supervisionTarget}{" "}
-                ساعة إشراف مطلوبة
+                {traineeRules(selectedTrainee).postLicense
+                  ? `${traineeRules(selectedTrainee).label} · المطلوب 5٪ من ساعات كل شهر`
+                  : `${traineeRules(selectedTrainee).label} · ${traineeRules(selectedTrainee).total} ساعة خبرة · ${traineeRules(selectedTrainee).supervisionTarget} ساعة إشراف مطلوبة`}
               </p>
             </div>
           </div>

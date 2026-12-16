@@ -5,6 +5,7 @@ import { PDFDocument } from "pdf-lib";
 import { adminDb, adminStorage } from "@/lib/firebase/admin";
 import { sendAgreementEmail } from "@/lib/email/emailService";
 import { saveAgreementPdf } from "@/lib/drive/supervisionDrive";
+import { initialTargets } from "@/lib/postLicense";
 import { ADMIN_EMAIL, AGREEMENT_FILE_MAX, AGREEMENT_ON_HOLD, agreementHeld, type AgreementFile, documentNumber, reminderDue, REMINDER_MAX, installmentSchedule, LICENSES, paidTotal, totals, type Installment, type LogEntry, type Offer } from "./model";
 import { ACCOUNTANTS } from "@/lib/auth/accountantPolicy";
 import { inviteTrainee } from "@/lib/auth/supervisorInvite";
@@ -175,7 +176,7 @@ export async function notifyQuoteSent(o: Offer, token: string) {
     subject: `عرض سعر خدمة الإشراف | ${o.quoteNo}`,
     title: `أهلًا ${o.trainee.name}`,
     paragraphs: [
-      `جهّزنا لك عرض سعر خدمة الإشراف لرخصة ${LICENSES[o.pricing.license].label}.`,
+      o.pricing.service === "post_license" ? `جهّزنا لك عرض سعر خدمة الإشراف بعد الرخصة 5% لرخصة ${LICENSES[o.pricing.license].label}.` : `جهّزنا لك عرض سعر خدمة الإشراف لرخصة ${LICENSES[o.pricing.license].label}.`,
       `القسط الشهري ${t.monthly.toLocaleString("en-US")} ر.س على ${o.pricing.months} شهرًا، شاملًا الضريبة.`,
       AGREEMENT_ON_HOLD && !o.agreementFile
         ? "اطّلع على العرض ووقّع موافقتك عليه، وبعدها نرسل لك اتفاقية الإشراف للتوقيع."
@@ -280,6 +281,17 @@ export async function notifyInstallmentLink(o: Offer, item: Installment, url: st
   });
 }
 
+/** The licence and hour targets the trainee record gets: the licence's fieldwork totals, or the monthly 5% after it. */
+function serviceTerms(o: Offer, contractDay: string) {
+  if (o.pricing.service === "post_license")
+    return {
+      license: o.pricing.license, serviceType: "post_license", ...initialTargets(o.pricing.license, "post_license"),
+      postLicense: { monthlyHours: o.pricing.hours, months: o.pricing.months, agreementNo: o.agreementNo },
+    };
+  const rules = credentialRules(o.pricing.license, contractDay);
+  return { license: rules.credential, serviceType: "fieldwork", requiredHours: rules.total, fieldworkTargetHours: rules.total, supervisionTargetHours: rules.supervisionTarget };
+}
+
 /**
  * Opens the new trainee's account once the first payment is confirmed: the trainee record with the
  * licence's hour targets, the supervisor assignment, the instalment plan and the activation email.
@@ -297,7 +309,8 @@ export async function provisionTrainee(o: Offer, opts: { paidDay: string; paidCo
   });
   const result = { traineeId: "", planId: `offer_${o.id}`, invited: false, note: "" };
 
-  if (o.pricing.license === "ABAT") {
+  // ABAT offers made before post-licence supervision existed: no account, the plan only.
+  if (o.pricing.license === "ABAT" && o.pricing.service !== "post_license") {
     await plansCol().doc(result.planId).set(plan(null));
     result.note = "رخصة ABAT لا تُتابع ساعاتها في المنصة، فلم يُفتح حساب متدرب. خطة الأقساط محفوظة.";
     return result;
@@ -318,12 +331,10 @@ export async function provisionTrainee(o: Offer, opts: { paidDay: string; paidCo
   }
 
   const contractDay = riyadhDay(o.traineeSignedAt || now);
-  const rules = credentialRules(o.pricing.license, contractDay);
   const ref = adminDb.collection("trainees").doc();
   const batch = adminDb.batch();
   batch.set(ref, {
-    name: o.trainee.name, email, phone: o.trainee.phone, license: rules.credential,
-    requiredHours: rules.total, fieldworkTargetHours: rules.total, supervisionTargetHours: rules.supervisionTarget,
+    name: o.trainee.name, email, phone: o.trainee.phone, ...serviceTerms(o, contractDay),
     status: "active", lifecycleStage: "active_service", lifecycleStageChangedAt: now, onboardingStage: null,
     serviceAccessEnabled: true, assignmentStatus: "active", currentSupervisorId: o.supervisor.id,
     contractSignedAt: contractDay, fieldworkStartDate: opts.paidDay, courseworkStartDate: opts.paidDay,
@@ -369,11 +380,9 @@ async function activateOnboardingTrainee(
   const now = new Date().toISOString();
   const data = doc.data();
   const contractDay = riyadhDay(o.traineeSignedAt || now);
-  const rules = credentialRules(o.pricing.license, contractDay);
   const batch = adminDb.batch();
   batch.update(doc.ref, {
-    name: data.name || o.trainee.name, phone: data.phone || o.trainee.phone, license: rules.credential,
-    requiredHours: rules.total, fieldworkTargetHours: rules.total, supervisionTargetHours: rules.supervisionTarget,
+    name: data.name || o.trainee.name, phone: data.phone || o.trainee.phone, ...serviceTerms(o, contractDay),
     status: "active", lifecycleStage: "active_service", lifecycleStageChangedAt: now, onboardingStage: null,
     serviceAccessEnabled: true, assignmentStatus: "active", currentSupervisorId: o.supervisor.id,
     contractSignedAt: contractDay, fieldworkStartDate: data.fieldworkStartDate || opts.paidDay, courseworkStartDate: data.courseworkStartDate || opts.paidDay,

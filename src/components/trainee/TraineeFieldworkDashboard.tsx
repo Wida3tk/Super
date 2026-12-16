@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import type { FieldworkActivity, FieldworkActivityType } from "@/types";
 import TraineeAccountSettings from "@/components/trainee/TraineeAccountSettings";
 import MonthlyHoursInsights from "@/components/trainee/MonthlyHoursInsights";
+import { isPostLicense, monthlySupervisionRequired, POST_LICENSE_LABEL } from "@/lib/postLicense";
 import SupervisionPolicies from "@/components/policies/SupervisionPolicies";
 import TraineeHoursGuide from "@/components/trainee/TraineeHoursGuide";
 import TraineeFilesWorkspace from "@/components/trainee/TraineeFilesWorkspace";
@@ -164,8 +165,9 @@ export default function TraineeFieldworkDashboard({
     (a) => a.status === "submitted",
   ).length;
   const currentMonth = new Date().toISOString().slice(0, 7);
-  const motivation =
-    progress >= 100
+  const motivation = isPostLicense(trainee)
+    ? "إشرافك بعد الرخصة: حافظ على إشراف لا يقل عن 5٪ من ساعات عملك كل شهر."
+    : progress >= 100
       ? "اكتمل هدف الساعات؛ راجع التوثيق ونسب الساعات وسجلات الإشراف قبل التقديم."
       : progress >= 60
         ? "أصبحت أقرب للجاهزية المهنية؛ واصل تطوير مهارات التقييم وتصميم التدخل والتعاون مع أصحاب المصلحة."
@@ -213,6 +215,11 @@ export default function TraineeFieldworkDashboard({
   const monthHours = monthFieldwork + monthSupervision;
   const monthPeriod = evaluatePeriod({ total: monthHours, supervision: monthSupervision, group: monthGroup }, pathway);
   const monthSupervisionPct = monthPeriod.supervisionRate * 100;
+  // After the licence there is no total to reach: each month's supervision must cover 5% of its hours.
+  const postLicense = isPostLicense(trainee);
+  const monthRequired = monthlySupervisionRequired(monthHours);
+  const monthCoverage = monthRequired > 0 ? Math.min(100, (monthSupervision / monthRequired) * 100) : monthSupervision > 0 ? 100 : 0;
+  const packageHours = Number(trainee?.postLicense?.monthlyHours) || 0;
   const monthGroupPct = monthSupervision
     ? (monthGroup / monthSupervision) * 100
     : 0;
@@ -482,13 +489,30 @@ export default function TraineeFieldworkDashboard({
               وثّق خبراتك، راقب توازن الساعات، واستفد من التغذية الراجعة
               الإشرافية لتطوير كفاءتك المهنية.
               <br />
-              مسارك: {pathway.label} · {requiredHours} ساعة خبرة ميدانية ·{" "}
-              {supervisionTargetHours} ساعة إشراف
-              {pathway.credential === "QBA" && pathway.contractDateMissing && " · تاريخ العقد غير مسجّل بعد، فيُعتمد متطلب 2000 ساعة"}
+              {postLicense ? (
+                <>مسارك: {POST_LICENSE_LABEL} · {trainee.license}{packageHours ? ` · باقتك ${packageHours} ${packageHours === 1 ? "ساعة" : "ساعات"} إشراف شهريًا` : ""}</>
+              ) : (
+                <>
+                  مسارك: {pathway.label} · {requiredHours} ساعة خبرة ميدانية ·{" "}
+                  {supervisionTargetHours} ساعة إشراف
+                  {pathway.credential === "QBA" && pathway.contractDateMissing && " · تاريخ العقد غير مسجّل بعد، فيُعتمد متطلب 2000 ساعة"}
+                </>
+              )}
             </div>
             <button className="primary" disabled={!trainee.currentSupervisorId || onLeave} title={onLeave ? "إضافة الساعات متوقفة خلال الإجازة" : undefined} style={{opacity:trainee.currentSupervisorId && !onLeave ? 1 : .5,cursor:trainee.currentSupervisorId && !onLeave ? "pointer" : "not-allowed"}} onClick={() => trainee.currentSupervisorId && setOpen(true)}>
               {onLeave ? "إضافة الساعات متوقفة خلال الإجازة" : "＋ إضافة ساعات جديدة"}
             </button>
+            {postLicense ? (
+            <div className="progress-wrap">
+              <div className="progress-label">
+                <span>إشراف هذا الشهر: {monthSupervision.toFixed(1)} من {monthRequired.toFixed(1)} ساعة مطلوبة (5٪ من {monthHours.toFixed(1)} ساعة عمل)</span>
+                <b>{monthCoverage.toFixed(0)}%</b>
+              </div>
+              <div className="progress-track">
+                <div className="progress-fill" style={{ width: `${monthCoverage}%` }} />
+              </div>
+            </div>
+            ) : (
             <div className="progress-wrap">
               <div className="progress-label">
                 <span>التقدم نحو {requiredHours} ساعة</span>
@@ -514,10 +538,11 @@ export default function TraineeFieldworkDashboard({
                 />
               </div>
             </div>
+            )}
           </div>
           <aside className="quote-card">
             <div className="quote-icon">🌱</div>
-            <div className="quote">{motivation}</div>
+            <div className="quote">{postLicense ? (monthCoverage >= 100 ? "إشراف هذا الشهر يغطي نسبة 5٪ من ساعات عملك؛ استمر في توثيق ساعاتك أولًا بأول." : "سجّل ساعات عملك وجلسات الإشراف أولًا بأول ليبقى إشرافك الشهري عند 5٪ أو أكثر.") : motivation}</div>
             <div className="supervisor-line">
               معك في الرحلة: {supervisorName || "فريق الإشراف"}
             </div>
@@ -603,18 +628,18 @@ export default function TraineeFieldworkDashboard({
                 <div
                   className="ring"
                   style={{
-                    background: `conic-gradient(#0D40FC ${supervisionProgress}%, #E7ECF8 0)`,
+                    background: `conic-gradient(#0D40FC ${postLicense ? monthCoverage : supervisionProgress}%, #E7ECF8 0)`,
                   }}
                 >
                   <div className="ring-inner">
-                    {supervisionProgress.toFixed(0)}%
+                    {(postLicense ? monthCoverage : supervisionProgress).toFixed(0)}%
                   </div>
                 </div>
                 <div>
                   <b>
-                    {supervision.toFixed(1)}/{supervisionTargetHours} ساعة
+                    {postLicense ? `${monthSupervision.toFixed(1)}/${monthRequired.toFixed(1)} ساعة` : `${supervision.toFixed(1)}/${supervisionTargetHours} ساعة`}
                   </b>
-                  <span>إجمالي ساعات الإشراف</span>
+                  <span>{postLicense ? "إشراف هذا الشهر من المطلوب" : "إجمالي ساعات الإشراف"}</span>
                 </div>
               </div>
               <div className="ring-card">
@@ -666,7 +691,7 @@ export default function TraineeFieldworkDashboard({
               <div className="card">
                 <span className="muted">ساعات الإشراف</span>
                 <b>
-                  {supervision.toFixed(1)} <small className="muted" style={{ fontSize: 13, fontWeight: 600 }}>من {supervisionTargetHours}</small>
+                  {supervision.toFixed(1)} {!postLicense && <small className="muted" style={{ fontSize: 13, fontWeight: 600 }}>من {supervisionTargetHours}</small>}
                 </b>
               </div>
               <div className="card">
@@ -681,11 +706,19 @@ export default function TraineeFieldworkDashboard({
             <section className="panel" style={{ marginTop: 16 }}>
               <h3>مؤشرات الالتزام للشهر الحالي</h3>
               <div className="detail-grid" style={{ marginTop: 14 }}>
-                <ComplianceItem
-                  ok={monthPeriod.validHoursBand}
-                  title="ساعات الشهر"
-                  value={`${monthHours.toFixed(1)} ساعة (منها ${monthSupervision.toFixed(1)} إشراف) من النطاق الشهري ${pathway.monthlyMin}–${pathway.monthlyMax} ساعة`}
-                />
+                {postLicense ? (
+                  <ComplianceItem
+                    ok={monthHours > 0}
+                    title="ساعات الشهر"
+                    value={`${monthHours.toFixed(1)} ساعة (منها ${monthSupervision.toFixed(1)} إشراف)`}
+                  />
+                ) : (
+                  <ComplianceItem
+                    ok={monthPeriod.validHoursBand}
+                    title="ساعات الشهر"
+                    value={`${monthHours.toFixed(1)} ساعة (منها ${monthSupervision.toFixed(1)} إشراف) من النطاق الشهري ${pathway.monthlyMin}–${pathway.monthlyMax} ساعة`}
+                  />
+                )}
                 <ComplianceItem
                   ok={monthPeriod.meetsSupervision}
                   title="نسبة الإشراف"
@@ -696,16 +729,20 @@ export default function TraineeFieldworkDashboard({
                   title="الإشراف الجماعي"
                   value={`${monthGroupPct.toFixed(1)}% (الحد الأعلى 50%)`}
                 />
-                <ComplianceItem
-                  ok={monthHours > 0 && monthDirectPct <= 40}
-                  title="الساعات المباشرة"
-                  value={`${monthDirectPct.toFixed(1)}% (الحد الأعلى 40%)`}
-                />
-                <ComplianceItem
-                  ok={monthHours > 0 && monthIndirectPct >= 60}
-                  title="الساعات غير المباشرة"
-                  value={`${monthIndirectPct.toFixed(1)}% (الحد الأدنى 60%)`}
-                />
+                {!postLicense && (
+                  <>
+                    <ComplianceItem
+                      ok={monthHours > 0 && monthDirectPct <= 40}
+                      title="الساعات المباشرة"
+                      value={`${monthDirectPct.toFixed(1)}% (الحد الأعلى 40%)`}
+                    />
+                    <ComplianceItem
+                      ok={monthHours > 0 && monthIndirectPct >= 60}
+                      title="الساعات غير المباشرة"
+                      value={`${monthIndirectPct.toFixed(1)}% (الحد الأدنى 60%)`}
+                    />
+                  </>
+                )}
                 <ComplianceItem
                   ok={Boolean(latestAssessment)}
                   title="تقييم الكفاءة"
@@ -721,7 +758,7 @@ export default function TraineeFieldworkDashboard({
         )}
         {activeTab === "hours" && (
           <>
-          <MonthlyHoursInsights activities={activities} supervisionTarget={supervisionTargetHours} />
+          <MonthlyHoursInsights activities={activities} supervisionTarget={postLicense ? 0 : supervisionTargetHours} />
           <div className="grid">
             <section className="panel">
               <h3>توزيع الساعات</h3>

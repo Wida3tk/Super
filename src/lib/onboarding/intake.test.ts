@@ -31,6 +31,8 @@ describe("intake", () => {
     expect(parseIntakeInput({ ...form, orderRef: "" })).toEqual({ error: "ORDER_REQUIRED" });
     expect(parseIntakeInput({ ...form, supervisorIds: [] })).toEqual({ error: "SUPERVISORS_REQUIRED" });
     expect(parseIntakeInput({ ...form, license: "ABAT" })).toEqual({ error: "INVALID_DATA" });
+    expect(parseIntakeInput({ ...form, license: "ABAT", serviceType: "post_license" })).toMatchObject({ value: { license: "ABAT", serviceType: "post_license" } });
+    expect(parseIntakeInput({ ...form, serviceType: "other" })).toMatchObject({ value: { serviceType: "fieldwork" } });
     expect(parseIntakeInput({ ...form, interviewDone: true })).toEqual({ error: "INTERVIEW_SUPERVISOR_REQUIRED" });
     expect(parseIntakeInput({ ...form, supervisorIds: ["a/b"] })).toEqual({ error: "INVALID_DATA" });
   });

@@ -6,7 +6,7 @@ import { requireFinance } from "@/lib/auth/serverAuth";
 import { adminDb } from "@/lib/firebase/admin";
 import {
   agreementHeld,
-  LICENSES, paidTotal, pricingErrors, QUOTE_VALID_DAYS, SUPERVISOR_CATALOG, supervisorHourlyRate, validEmail, validPaymentLink,
+  LICENSES, paidTotal, pricingErrors, type ServiceType, QUOTE_VALID_DAYS, SUPERVISOR_CATALOG, supervisorHourlyRate, validEmail, validPaymentLink,
   type Installment, type Offer, type Pricing, type SupervisorTier, type TraineeLicense,
 } from "@/lib/agreements/model";
 import {
@@ -39,7 +39,7 @@ export async function GET() {
   ]);
   const quoteRequests = requests.docs.map((d) => {
     const r = d.data();
-    return { id: d.id, name: String(r.name || ""), email: String(r.email || ""), phone: String(r.phone || ""), license: String(r.license || ""),
+    return { id: d.id, name: String(r.name || ""), email: String(r.email || ""), phone: String(r.phone || ""), license: String(r.license || ""), service: r.service === "post_license" ? "post_license" : "fieldwork",
       supervisorId: String(r.supervisorId || ""), supervisorName: String(r.supervisorName || ""), orderRef: String(r.orderRef || ""),
       createdByName: String(r.createdByName || ""), createdAt: String(r.createdAt || "") };
   }).sort((a, b) => a.createdAt.localeCompare(b.createdAt));
@@ -300,7 +300,9 @@ async function draftFromForm(body: Record<string, unknown>): Promise<Draft> {
     credential: clean(body.credential, 20) || clean(sup.credential, 20), licenseNo: clean(body.licenseNo, 40), tier,
   };
   if (!supervisor.credential) return { error: "INVALID_SUPERVISOR", message: "أدخل رخصة المشرف." };
-  const pricing: Pricing = { license, hours: num(body.hours), months: num(body.months), clientRate: num(body.clientRate), discount: num(body.discount || 0) };
+  // ABAT is post-licence only; the other licences say which service the quote is for.
+  const service: ServiceType = license === "ABAT" || body.service === "post_license" ? "post_license" : "fieldwork";
+  const pricing: Pricing = { license, service, hours: num(body.hours), months: num(body.months), clientRate: num(body.clientRate), discount: num(body.discount || 0) };
   const errors = pricingErrors(pricing);
   if (errors.length) return { error: "INVALID_PRICING", message: errors.join("، ") };
   return { trainee, supervisor, pricing };

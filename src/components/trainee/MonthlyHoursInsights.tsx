@@ -349,7 +349,7 @@ export default function MonthlyHoursInsights({
                 <b style={{ display: "block", color: "#001442", fontSize: 22 }}>
                   {supervisionProgress.toFixed(0)}%
                 </b>
-                <small className="muted">من الهدف</small>
+                {supervisionTarget > 0 && <small className="muted">من الهدف</small>}
               </div>
             </div>
           </div>
@@ -358,7 +358,7 @@ export default function MonthlyHoursInsights({
               تقدم ساعات الإشراف
             </b>
             <span className="muted">
-              {totalSupervision.toFixed(1)} من {supervisionTarget} ساعة
+              {supervisionTarget ? `${totalSupervision.toFixed(1)} من ${supervisionTarget} ساعة` : `${totalSupervision.toFixed(1)} ساعة معتمدة، والمطلوب 5٪ من ساعات كل شهر`}
             </span>
             <p
               style={{

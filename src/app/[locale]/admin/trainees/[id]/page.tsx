@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import type { CSSProperties } from "react";
 import AdminPageLayout from "@/components/admin/layout/AdminPageLayout";
 import { traineeRules } from "@/lib/qaba/compliance";
+import { isPostLicense, monthlySupervisionRequired, postLicenseTag } from "@/lib/postLicense";
 import TraineeMonthlyHours from "@/components/admin/TraineeMonthlyHours";
 import TraineeHoursUpdate from "@/components/admin/TraineeHoursUpdate";
 import EditTraineeProfile from "@/components/admin/EditTraineeProfile";
@@ -126,7 +127,20 @@ export default async function TraineeFilePage({
     Number(trainee.approvedIndirectHours || 0) +
     supervision;
   const fieldworkTarget = rules.total;
-  const cards = [
+  // After the licence: this month's supervision against 5% of its approved hours, and the monthly package.
+  const postLicense = isPostLicense(trainee);
+  const month = new Date().toISOString().slice(0, 7);
+  const monthApproved = ledger.filter((a) => a.status === "approved" && a.month === month);
+  const monthSupervision = monthApproved.filter((a) => a.activityType.startsWith("supervision_")).reduce((n, a) => n + a.duration, 0);
+  const monthHours = monthApproved.reduce((n, a) => n + a.duration, 0);
+  const monthRequired = monthlySupervisionRequired(monthHours);
+  const packageHours = Number(trainee.postLicense?.monthlyHours) || 0;
+  const cards = postLicense ? [
+    ["إشراف هذا الشهر من المطلوب 5٪", monthSupervision, monthRequired, "#0D40FC"],
+    ["إشراف هذا الشهر من الباقة", monthSupervision, packageHours, "#7C3AED"],
+    ["الإشراف الفردي من الإجمالي", individualHours, supervision, "#0891B2"],
+    ["ساعات عمل هذا الشهر", monthHours, monthHours, "#059669"],
+  ] : [
     ["ساعات الإشراف", supervision, target, "#0D40FC"],
     [
       "الإشراف الفردي",
@@ -148,7 +162,9 @@ export default async function TraineeFilePage({
     ["رقم الجوال", trainee.phone, "☎"],
     ["الرخصة المهنية", trainee.license, "◈"],
     ["تاريخ توقيع العقد", rules.contractSignedAt ? dateOnly(rules.contractSignedAt) : "غير مسجّل", "✎"],
-    ["المتطلب حسب QABA", `${rules.total} ساعة (غير مباشر ${rules.minIndirect}+، مباشر ${rules.maxDirect} كحد أعلى)${rules.credential === "QBA" && rules.contractDateMissing ? " · مؤقت حتى تسجيل تاريخ العقد" : ""}`, "◇"],
+    postLicense
+      ? ["المتطلب حسب QABA", `إشراف بعد الرخصة: 5٪ من ساعات العمل كل شهر${packageHours ? ` · الباقة ${packageHours} ${packageHours === 1 ? "ساعة" : "ساعات"} شهريًا` : ""}`, "◇"]
+      : ["المتطلب حسب QABA", `${rules.total} ساعة (غير مباشر ${rules.minIndirect}+، مباشر ${rules.maxDirect} كحد أعلى)${rules.credential === "QBA" && rules.contractDateMissing ? " · مؤقت حتى تسجيل تاريخ العقد" : ""}`, "◇"],
   ];
   const enrollmentDetails = [
     ["المشرف الحالي", supervisorSnap?.data()?.name, "◎"],
@@ -178,7 +194,7 @@ export default async function TraineeFilePage({
               <small>ملف المتدرب</small>
               <h2>{trainee.name}</h2>
               <p>
-                {trainee.email} <span>·</span> {trainee.license}
+                {trainee.email} <span>·</span> {postLicense ? postLicenseTag(trainee.license) : trainee.license}
               </p>
             </div>
           </div>

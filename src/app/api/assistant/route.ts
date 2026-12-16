@@ -96,6 +96,7 @@ async function intakeBoard(user: NonNullable<Awaited<ReturnType<typeof getAuthen
     const followUp = open && f ? intakeFollowUp(f, now) : null;
     const auto = intake.autoReminder?.status === intake.status ? intake.autoReminder : null;
     return { id: d.id, name: String(data.name || ""), email: String(data.email || ""), orderRef: intake.orderRef, status: intake.status, step,
+      license: String(data.license || ""), serviceType: data.serviceType === "post_license" ? "post_license" : "fieldwork",
       open, supervisorName: supName.get(String(data.currentSupervisorId || intake.interviewSupervisorId || "")) || "",
       createdAt: intake.createdAt, updatedAt: intake.updatedAt,
       followUp: followUp ? { late: followUp.late, owner: followUp.owner, ownerLabel: OWNER_LABEL[followUp.owner], reason: followUp.reason, days: followUp.days } : null,
@@ -149,7 +150,7 @@ export async function POST(req: NextRequest) {
   const user = await getAuthenticatedAssistant();
   if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const body = await req.json();
-  const allowed: Record<string, string[]> = { intake: ["action", "name", "email", "phone", "license", "orderRef", "supervisorScope", "supervisorIds", "interviewDone", "interviewSupervisorId", "wantsToContinue"], create: ["action", "name", "email", "phone", "license", "supervisorId"], phone: ["action", "traineeId", "phone"], invite: ["action", "traineeId"], reset: ["action", "traineeId"], competency_link: ["action", "candidateId", "evaluatorId"], intake_remind: ["action", "traineeId"], intake_cancel: ["action", "traineeId", "reason"], intake_interview: ["action", "traineeId", "supervisorId", "wantsToContinue"], request: ["action", "traineeId", "requestType", "proposal", "note"] };
+  const allowed: Record<string, string[]> = { intake: ["action", "name", "email", "phone", "license", "serviceType", "orderRef", "supervisorScope", "supervisorIds", "interviewDone", "interviewSupervisorId", "wantsToContinue"], create: ["action", "name", "email", "phone", "license", "supervisorId"], phone: ["action", "traineeId", "phone"], invite: ["action", "traineeId"], reset: ["action", "traineeId"], competency_link: ["action", "candidateId", "evaluatorId"], intake_remind: ["action", "traineeId"], intake_cancel: ["action", "traineeId", "reason"], intake_interview: ["action", "traineeId", "supervisorId", "wantsToContinue"], request: ["action", "traineeId", "requestType", "proposal", "note"] };
   if (!body || typeof body.action !== "string" || !Object.prototype.hasOwnProperty.call(allowed, body.action) || Object.keys(body).some(key => !allowed[body.action].includes(key))) return NextResponse.json({ error: "ACTION_NOT_ALLOWED" }, { status: 403 });
   if (body.action === "competency_link" ? !validDocumentId(body.candidateId) || !validDocumentId(body.evaluatorId) : !["create", "intake"].includes(body.action) && !validDocumentId(body.traineeId)) return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
   try {

@@ -19,6 +19,6 @@ export function assistantCanAccessTrainee(user: AssistantAccess, trainee: Record
 export function assistantProfile(id: string, data: Record<string, unknown>) {
   // Deliberately omit balances, financial data, internal notes, credentials and file URLs.
   return { id, name: String(data.name || ""), email: String(data.email || ""), phone: String(data.phone || ""),
-    license: String(data.license || ""), status: String(data.status || ""), lifecycleStage: String(data.lifecycleStage || ""),
+    license: String(data.license || ""), serviceType: data.serviceType === "post_license" ? "post_license" : "fieldwork", status: String(data.status || ""), lifecycleStage: String(data.lifecycleStage || ""),
     currentSupervisorId: String(data.currentSupervisorId || "") };
 }
