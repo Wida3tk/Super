@@ -4,6 +4,7 @@ import { adminDb, adminAuth } from "@/lib/firebase/admin";
 import { FieldValue } from "firebase-admin/firestore";
 import { requireAdmin } from "@/lib/auth/serverAuth";
 import { offersSupervision } from "@/lib/admin/accountType";
+import { startClearance } from "@/lib/clearance/server";
 
 // إضافة متدرب جديد
 export async function POST(req: NextRequest) {
@@ -268,6 +269,9 @@ export async function PATCH(req: NextRequest) {
       changedBy: "admin",
     });
     await batch.commit();
+    // Entering the clearance stage opens the financial clearance for finance (once per trainee).
+    if (nextStage === "financial_clearance" && previousStage !== "financial_clearance")
+      await startClearance(traineeId, "admin").catch((e) => console.error("[clearance] start", traineeId, e));
     await logActivity({
       type: "admin_lifecycle_transition",
       message: `نقلت الإدارة المتدرب من ${previousStage} إلى ${nextStage}`,

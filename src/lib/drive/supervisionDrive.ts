@@ -267,3 +267,18 @@ export async function saveAgreementPdf(params: { fileName: string; pdf: Uint8Arr
   if (!created.data.id) throw new Error("DRIVE_UPLOAD_FAILED");
   return { id: created.data.id, link: created.data.webViewLink || "" };
 }
+
+/** Saves a PDF into a named folder under the supervision root (e.g. «المخالصات المالية»). */
+export async function saveSupervisionPdf(params: { folder: string; fileName: string; pdf: Uint8Array; appProperties: Record<string, string> }) {
+  const { Readable } = await import("node:stream");
+  const drive = getDriveClient();
+  const folder = await findOrCreateFolder(drive, SUPERVISION_DRIVE_ROOT_FOLDER_ID, params.folder, { sulukeraType: params.appProperties.sulukeraType || "documents" });
+  const created = await drive.files.create({
+    supportsAllDrives: true,
+    fields: "id,webViewLink",
+    requestBody: { name: params.fileName.replace(/[\\/:*?"<>|]/g, "-"), parents: [folder], mimeType: "application/pdf", appProperties: params.appProperties },
+    media: { mimeType: "application/pdf", body: Readable.from(Buffer.from(params.pdf)) },
+  });
+  if (!created.data.id) throw new Error("DRIVE_UPLOAD_FAILED");
+  return { id: created.data.id, link: created.data.webViewLink || "" };
+}

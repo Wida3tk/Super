@@ -1,11 +1,13 @@
 import { redirect } from "next/navigation";
 import AgreementsBoard from "@/components/agreements/AgreementsBoard";
+import ClearancesPanel from "@/components/clearance/ClearancesPanel";
+import FinanceTabs from "@/components/clearance/FinanceTabs";
 import LogoutButton from "@/components/LogoutButton";
 import { requireFinance } from "@/lib/auth/serverAuth";
 
 export const dynamic = "force-dynamic";
 
-/** The accountant's workspace: quotes, agreements, payments and instalments only. */
+/** The accountant's workspace: quotes, agreements, payments, instalments and financial clearances. */
 export default async function FinancePage({ params }: { params: Promise<{ locale: string }> }) {
   const { locale } = await params;
   const finance = await requireFinance();
@@ -21,7 +23,7 @@ export default async function FinancePage({ params }: { params: Promise<{ locale
         <LogoutButton locale={locale} portal="finance" />
       </header>
       <div style={{ maxWidth: 1180, margin: "0 auto", padding: "18px 16px 40px" }}>
-        <AgreementsBoard />
+        <FinanceTabs agreements={<AgreementsBoard />} clearances={<ClearancesPanel />} />
       </div>
     </main>
   );
