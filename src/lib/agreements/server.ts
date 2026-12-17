@@ -28,7 +28,7 @@ export const plansCol = () => adminDb.collection("financialPlans");
 export const riyadhDay = (iso?: string) => new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Riyadh" }).format(iso ? new Date(iso) : new Date());
 
 /** Whoever follows payments: the admin inbox and every active accountant. */
-async function financeEmails() {
+export async function financeEmails() {
   try {
     const snap = await adminDb.collection(ACCOUNTANTS).where("active", "==", true).get();
     const emails = snap.docs.map((d) => String(d.data().email || "").trim().toLowerCase()).filter(Boolean);
