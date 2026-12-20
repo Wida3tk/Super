@@ -67,6 +67,8 @@
 .mo-lock-cell { text-align: end !important; }
 .mo-lock { height: 32px; padding: 0 12px; border-radius: 9px; border: 1px solid var(--sk-line); background: var(--sk-surface); font: inherit; font-size: 12px; font-weight: 700; color: var(--sk-ink-2); cursor: pointer; white-space: nowrap; }
 .mo-lock:hover:not(:disabled) { border-color: #f59e0b; color: #c2410c; }
+.mo-revoke { margin-inline-start: 6px; color: #a61d1d; border-color: #f3c4c4; background: #fff7f7; }
+.mo-revoke:hover:not(:disabled) { border-color: #dc2626; color: #991b1b; }
 .mo-lock.is-locked { background: var(--sk-success-50); border-color: transparent; color: var(--sk-success); }
 .mo-lock:disabled { opacity: 0.5; }
 .mo-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }

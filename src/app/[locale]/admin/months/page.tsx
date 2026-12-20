@@ -51,6 +51,7 @@ export default async function MonthsPage({ params, searchParams }: Props) {
     return [{ activityId: row.id, traineeId: row.traineeId, traineeName: names.get(row.traineeId) || row.traineeId, supervisorId: row.supervisorId, date: String(row.date || ''), duration: Number(row.duration) || 0, format: row.format || 'individual', state, note: row.traineeAcknowledgment?.note || null }];
   });
   const locked = Object.fromEntries(approvals.map((a) => [a.traineeId, Boolean(a.locked)]));
+  const approved = Object.fromEntries(approvals.map((a) => [a.traineeId, Boolean(a.supervisorApprovedAt)]));
   const supervisors = Object.fromEntries(supervisorsSnap.docs.filter((d) => !d.data().isDemo).map((d) => [d.id, String(d.data().name || d.id)]));
 
   return (
@@ -61,6 +62,7 @@ export default async function MonthsPage({ params, searchParams }: Props) {
         months={months}
         cycle={JSON.parse(JSON.stringify(cycle))}
         locked={locked}
+        approved={approved}
         supervisors={supervisors}
         openSessions={openSessions}
         initialStage={query.stage}

@@ -20,8 +20,9 @@ const STAGE_COLOR: Record<CycleStage, string> = {
   ready_to_approve: "#0d40fc", awaiting_trainee: "#6a46f5", locked: "#0f8a5f",
 };
 
-export default function MonthWorkspace({ locale, month, months, cycle, locked, supervisors, openSessions, initialStage, initialAlert }: {
+export default function MonthWorkspace({ locale, month, months, cycle, locked, approved, supervisors, openSessions, initialStage, initialAlert }: {
   locale: string; month: string; months: string[]; cycle: Cycle; locked: Record<string, boolean>;
+  approved: Record<string, boolean>;
   supervisors: Record<string, string>; openSessions: (OpenSession & { supervisorId: string })[];
   initialStage?: string; initialAlert?: string;
 }) {
@@ -30,6 +31,7 @@ export default function MonthWorkspace({ locale, month, months, cycle, locked, s
   const [alert, setAlert] = useState<AlertKey | null>(ALERTS.some((a) => a.key === initialAlert) ? (initialAlert as AlertKey) : null);
   const [query, setQuery] = useState("");
   const [lockState, setLockState] = useState(locked);
+  const [approvedState, setApprovedState] = useState(approved);
   const [busy, setBusy] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "bad"; text: string } | null>(null);
@@ -55,6 +57,23 @@ export default function MonthWorkspace({ locale, month, months, cycle, locked, s
       setMessage({ tone: "ok", text: `${lock ? "أُقفل" : "أُعيد فتح"} ${monthName(month)} لـ ${name}.` });
     } catch {
       setMessage({ tone: "bad", text: "تعذّر الحفظ. حاولي مجددًا." });
+    } finally {
+      setBusy(null);
+    }
+  }
+  async function revoke(traineeId: string, supervisorId: string, name: string) {
+    if (!window.confirm(`إلغاء اعتماد ${monthName(month)} لـ ${name}؟\nيُفتح الشهر، ويعيد المشرف الاعتماد ثم يقرّ المتدرب من جديد. إقرارات الجلسات تبقى كما هي.`)) return;
+    setBusy(traineeId);
+    setMessage(null);
+    try {
+      const response = await fetch("/api/admin/trainee", { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ traineeId, supervisorId, month, action: "revoke" }) });
+      if (!response.ok) throw new Error();
+      setApprovedState((s) => ({ ...s, [traineeId]: false }));
+      setLockState((s) => ({ ...s, [traineeId]: false }));
+      setMessage({ tone: "ok", text: `أُلغي اعتماد ${monthName(month)} لـ ${name}، وصار الشهر مفتوحًا للاعتماد من جديد.` });
+      router.refresh();
+    } catch {
+      setMessage({ tone: "bad", text: "تعذّر إلغاء الاعتماد. حاولي مجددًا." });
     } finally {
       setBusy(null);
     }
@@ -168,6 +187,7 @@ export default function MonthWorkspace({ locale, month, months, cycle, locked, s
                         <button type="button" className={`mo-lock${isLocked ? " is-locked" : ""}`} disabled={busy === r.traineeId} onClick={() => toggleLock(r.traineeId, r.supervisorId, r.name)}>
                           {busy === r.traineeId ? "…" : isLocked ? "🔒 إعادة فتح" : "قفل الشهر"}
                         </button>
+                        {approvedState[r.traineeId] && <button type="button" className="mo-lock mo-revoke" disabled={busy === r.traineeId} onClick={() => revoke(r.traineeId, r.supervisorId, r.name)}>إلغاء الاعتماد</button>}
                       </td>
                     </tr>
                   );
@@ -177,7 +197,7 @@ export default function MonthWorkspace({ locale, month, months, cycle, locked, s
           </div>
         )}
       </section>
-      <p className="mo-note">مع بداية كل شهر جديد يُقفل الشهر السابق تلقائيًا، ويمكنك إعادة فتح شهر أي متدرب عند الحاجة.</p>
+      <p className="mo-note">مع بداية كل شهر جديد يُقفل الشهر السابق تلقائيًا، ويمكنك إعادة فتح شهر أي متدرب عند الحاجة. «إلغاء الاعتماد» يلغي اعتماد المشرف وإقرار المتدرب ليُعتمد الشهر من جديد.</p>
     </div>
   );
 }

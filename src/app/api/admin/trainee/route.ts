@@ -566,7 +566,8 @@ export async function PATCH(req: NextRequest) {
 
 // قفل / فتح شهر
 export async function PUT(req: NextRequest) {
-  if (!(await requireAdmin()))
+  const admin = await requireAdmin();
+  if (!admin)
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { supervisorId, traineeId, month, action } = await req.json();
@@ -590,6 +591,35 @@ export async function PUT(req: NextRequest) {
       },
       { merge: true },
     );
+  } else if (action === "revoke") {
+    // Cancels the supervisor's approval (and the trainee's acknowledgment) so the month goes through approval again.
+    // Session confirmations stay; the previous approval is kept in revocations.
+    const now = new Date().toISOString();
+    const revoked = await adminDb.runTransaction(async (tx) => {
+      const current = (await tx.get(ref)).data();
+      if (!current?.supervisorApprovedAt) return false;
+      tx.update(ref, {
+        supervisorApprovedAt: null,
+        traineeAcknowledgedAt: null,
+        monthlyMinimumException: null,
+        hoursShortfallException: null,
+        locked: false,
+        lockedAt: null,
+        lockedBy: null,
+        reopenedBy: "admin",
+        updatedAt: now,
+        revocations: FieldValue.arrayUnion({
+          at: now,
+          by: admin.email || "admin",
+          supervisorApprovedAt: current.supervisorApprovedAt,
+          supervisorName: current.supervisorName || null,
+          traineeAcknowledgedAt: current.traineeAcknowledgedAt || null,
+        }),
+      });
+      return true;
+    });
+    if (!revoked) return NextResponse.json({ error: "NOT_APPROVED" }, { status: 409 });
+    await logActivity({ type: "month_approval_revoked", message: `أُلغي اعتماد شهر ${month}`, actorName: "الإدارة", supervisorId: supervisorId || undefined, traineeId, meta: { month } });
   } else if (action === "unlock") {
     await ref.set(
       {
