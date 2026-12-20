@@ -5,12 +5,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireFinance } from "@/lib/auth/serverAuth";
 import { adminDb } from "@/lib/firebase/admin";
 import {
-  agreementHeld,
+  agreementEditable, agreementHeld,
   LICENSES, paidTotal, pricingErrors, type ServiceType, QUOTE_VALID_DAYS, SUPERVISOR_CATALOG, supervisorHourlyRate, validEmail, validPaymentLink,
-  type Installment, type Offer, type Pricing, type SupervisorTier, type TraineeLicense,
+  type Installment, type Offer, type OfferRevision, type Pricing, type SupervisorTier, type TraineeLicense,
 } from "@/lib/agreements/model";
 import {
-  addDays, afterApproved, afterSupervisorSigned, afterTraineeSigned, clientMeta, fingerprint, logEntry,
+  addDays, afterApproved, deleteAgreementFile, afterSupervisorSigned, afterTraineeSigned, clientMeta, fingerprint, logEntry,
   newToken, notifyInstallmentLink, notifyPaymentLink, notifyQuoteSent, numbersFor, nextSequence, offersCol, plansCol,
   provisionTrainee, remindTraineeToSign, retryDrive, riyadhDay, yearInRiyadh,
 } from "@/lib/agreements/server";
@@ -129,6 +129,38 @@ export async function POST(req: NextRequest) {
     if (offer.status === "approved" || offer.status === "cancelled") return NextResponse.json({ error: "LOCKED", message: "لا يمكن إلغاؤه." }, { status: 409 });
     await ref.update({ status: "cancelled", cancelledAt: now, cancelReason: clean(body.reason, 300), traineeTokenHash: "", supervisorTokenHash: "", updatedAt: now, log: [...offer.log, logEntry("cancelled", actor, finance.name, meta)] });
     return NextResponse.json({ success: true });
+  }
+
+  // Finance changes the terms before the trainee signs: same quote number, a fresh link, and the trainee accepts again.
+  if (body.action === "edit") {
+    if (!agreementEditable(offer)) return NextResponse.json({ error: "LOCKED", message: "وقّع المتدرب الاتفاقية؛ لا يُعدّل العرض بعد التوقيع. ألغِه وأصدر عرضًا جديدًا." }, { status: 409 });
+    const draft = await draftFromForm(body);
+    if ("message" in draft) return NextResponse.json({ error: draft.error, message: draft.message }, { status: 400 });
+    const { token, hash } = newToken();
+    const validUntil = addDays(QUOTE_VALID_DAYS);
+    const result = await adminDb.runTransaction(async (tx) => {
+      const current = { id: offer.id, ...(await tx.get(ref)).data() } as Offer;
+      if (!agreementEditable(current)) return null;
+      const revision: OfferRevision = { at: now, by: actor, status: current.status, pricing: current.pricing, supervisor: current.supervisor, trainee: current.trainee, quoteAcceptedAt: current.quoteAcceptedAt || null };
+      const log = [...current.log, logEntry("edited", actor, finance.name, meta)];
+      const trainee = { ...draft.trainee, nationalId: current.trainee?.nationalId || "" };
+      tx.update(ref, {
+        status: "quote_sent", trainee, supervisor: draft.supervisor, pricing: draft.pricing, validUntil,
+        traineeTokenHash: hash, quoteAcceptedAt: null, quoteSignature: null, agreementFile: null, agreementSentAt: null,
+        revisions: [...(current.revisions || []), revision], log, updatedAt: now,
+      });
+      return { updated: { ...current, status: "quote_sent", trainee, supervisor: draft.supervisor, pricing: draft.pricing, validUntil, log, updatedAt: now } as Offer, file: current.agreementFile };
+    });
+    if (!result) return NextResponse.json({ error: "LOCKED", message: "تغيّرت حالة العرض؛ حدّث الصفحة." }, { status: 409 });
+    // The uploaded agreement was for the old terms.
+    if (result.file) await deleteAgreementFile(result.file).catch((e) => console.error("[agreements] old file:", e));
+    try {
+      await notifyQuoteSent(result.updated, token);
+    } catch (e) {
+      console.error("[agreements] edited quote email:", e);
+      return NextResponse.json({ success: true, warning: "انحفظ التعديل لكن تعذّر إرسال الإيميل. استخدم «إعادة الإرسال»." });
+    }
+    return NextResponse.json({ success: true, message: `عُدّل العرض ${offer.quoteNo} وأُرسل إلى ${draft.trainee.email}.` });
   }
 
   // Finance chose the built-in template for a held agreement: it goes to the trainee for signing now.

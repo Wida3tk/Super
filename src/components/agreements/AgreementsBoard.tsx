@@ -40,6 +40,7 @@ export default function AgreementsBoard() {
   const [preview, setPreview] = useState("");
   const [requests, setRequests] = useState<QuoteRequest[]>([]);
   const [requestId, setRequestId] = useState("");
+  const [editing, setEditing] = useState<Row | null>(null);
 
   const load = useCallback(async () => {
     const res = await fetch("/api/admin/agreements", { cache: "no-store" });
@@ -90,7 +91,23 @@ export default function AgreementsBoard() {
     return true;
   };
   const create = async () => {
-    if (await post({ action: "create", ...form, ...(requestId ? { quoteRequestId: requestId } : {}) }, "create", `أُرسل عرض السعر إلى ${form.traineeEmail}.`)) { setForm(EMPTY); setShowForm(false); setPreview(""); setRequestId(""); }
+    const body = editing ? { action: "edit", id: editing.id, ...form } : { action: "create", ...form, ...(requestId ? { quoteRequestId: requestId } : {}) };
+    if (await post(body, "create", editing ? `عُدّل العرض وأُرسل إلى ${form.traineeEmail}.` : `أُرسل عرض السعر إلى ${form.traineeEmail}.`)) { setForm(EMPTY); setShowForm(false); setPreview(""); setRequestId(""); setEditing(null); }
+  };
+  /** Opens the form with an offer's current terms; saving sends the edited quote under the same number. */
+  const startEdit = (o: Row) => {
+    setForm({
+      traineeName: o.trainee.name, traineeEmail: o.trainee.email, traineePhone: o.trainee.phone,
+      service: o.pricing.service === "post_license" || o.pricing.license === "ABAT" ? "post_license" : "fieldwork", license: o.pricing.license,
+      supervisorId: o.supervisor.id, credential: o.supervisor.credential, licenseNo: o.supervisor.licenseNo, tier: o.supervisor.tier,
+      hours: o.pricing.hours, months: o.pricing.months, clientRate: o.pricing.clientRate, discount: o.pricing.discount || 0,
+    });
+    setEditing(o);
+    setRequestId("");
+    setPreview("");
+    setShowForm(true);
+    setMsg(null);
+    requestAnimationFrame(() => document.getElementById("ag-new")?.scrollIntoView({ behavior: "smooth", block: "start" }));
   };
   /** Fills the new-quote form from a request raised after the trainee chose to continue. */
   const prepare = (r: QuoteRequest) => {
@@ -132,7 +149,7 @@ export default function AgreementsBoard() {
           <h2>عروض الأسعار واتفاقيات الإشراف</h2>
           <p>للمتدربين الجدد فقط: عرض السعر، ثم توقيع المتدرب، ثم المشرف، ثم رابط السداد. تأكيد السداد يعتمد الاتفاقية بالختم، ويفتح حساب المتدرب ويرسل له دعوة التفعيل، ويبدأ جدول الأقساط. تُحفظ كل نسخة في Google Drive وتصل لبريد الأطراف و{" "}info@sulukera.com.</p>
         </div>
-        <button type="button" className="ag-btn is-primary" onClick={() => { setShowForm((v) => !v); setRequestId(""); if (!showForm) pickLicense(form.license); }}>{showForm ? "إغلاق" : "عرض سعر جديد"}</button>
+        <button type="button" className="ag-btn is-primary" onClick={() => { if (showForm) { setShowForm(false); setEditing(null); setForm(EMPTY); } else { setShowForm(true); setRequestId(""); setEditing(null); pickLicense(EMPTY.license); } }}>{showForm ? "إغلاق" : "عرض سعر جديد"}</button>
       </div>
       {msg && <p className={`ag-note ${msg.ok ? "is-ok" : "is-bad"}`} role="status">{msg.text}</p>}
 
@@ -163,7 +180,8 @@ export default function AgreementsBoard() {
 
       {showForm && (
         <section className="ag-card" aria-labelledby="ag-new">
-          <h3 id="ag-new">عرض سعر جديد</h3>
+          <h3 id="ag-new">{editing ? `تعديل العرض ${editing.quoteNo} · ${editing.trainee.name}` : "عرض سعر جديد"}</h3>
+          {editing && <p className="ag-sub">يبقى رقم العرض نفسه، ويصل المتدرب العرض المعدّل برابط جديد ويوافق عليه من جديد، والرابط القديم يتوقف.{editing.status === "trainee_signing" ? " المتدرب وافق على العرض السابق، فترجع موافقته." : ""}{editing.agreementFile ? " ملف الاتفاقية المرفوع يُحذف لأنه للشروط السابقة؛ ارفعه من جديد بعد الموافقة." : ""}</p>}
           <div className="ag-form">
             <label>اسم المتدرب<input value={form.traineeName} onChange={(e) => set({ traineeName: e.target.value })} /></label>
             <label>البريد الإلكتروني<input type="email" dir="ltr" value={form.traineeEmail} onChange={(e) => set({ traineeEmail: e.target.value })} /></label>
@@ -223,7 +241,7 @@ export default function AgreementsBoard() {
               <b>معاينة عرض السعر · {form.traineeName}</b>
               <span className="ag-actions" style={{ marginTop: 0 }}>
                 <button type="button" className="ag-btn" disabled={busy === "create"} onClick={() => setPreview("")}>رجوع للتعديل</button>
-                <button type="button" className="ag-btn is-primary" disabled={busy === "create"} onClick={create}>{busy === "create" ? "جارٍ الإرسال…" : `أرسل إلى ${form.traineeEmail}`}</button>
+                <button type="button" className="ag-btn is-primary" disabled={busy === "create"} onClick={create}>{busy === "create" ? "جارٍ الإرسال…" : editing ? `احفظ التعديل وأرسل إلى ${form.traineeEmail}` : `أرسل إلى ${form.traineeEmail}`}</button>
               </span>
             </div>
             {msg && !msg.ok && <p className="ag-note is-bad" role="status">{msg.text}</p>}
@@ -259,6 +277,7 @@ export default function AgreementsBoard() {
                   {o.status === "admin_review" && isAdmin && <button type="button" className="ag-btn is-primary" disabled={!!busy} onClick={() => confirm("اعتماد الاتفاقية بختم سلوكيرا وإرسال النسخ النهائية للمتدرب والمشرف والإدارة؟") && post({ action: "approve", id: o.id }, o.id, "اعتُمدت الاتفاقية وأُرسلت النسخ.")}>{busy === o.id ? "جارٍ الاعتماد…" : "اختم واعتمد"}</button>}
                   {!["approved", "cancelled"].includes(o.status) && !agreementHeld(o) && <button type="button" className="ag-btn" disabled={!!busy} onClick={() => post({ action: "resend", id: o.id }, o.id, "أُعيد إرسال الرابط.")}>إعادة الإرسال</button>}
                   {o.driveError && <button type="button" className="ag-btn" disabled={!!busy} onClick={() => post({ action: "retry_drive", id: o.id }, o.id, "حُفظ في Google Drive.")}>أعد الحفظ في الدرايف</button>}
+                  {agreementEditable(o) && <button type="button" className="ag-btn" disabled={!!busy} onClick={() => startEdit(o)}>تعديل العرض</button>}
                   {!["approved", "cancelled"].includes(o.status) && <button type="button" className="ag-btn is-danger" disabled={!!busy} onClick={() => { const reason = prompt("سبب الإلغاء (اختياري):"); if (reason !== null) void post({ action: "cancel", id: o.id, reason }, o.id, "أُلغي العرض."); }}>إلغاء</button>}
                 </div>
               </div>

@@ -225,8 +225,12 @@ export type Offer = {
   traineeId?: string;
   planId?: string;
   provisionNote?: string;
+  /** Earlier terms, kept each time finance edits the quote before the trainee signs. */
+  revisions?: OfferRevision[];
   log: LogEntry[];
 };
+
+export type OfferRevision = { at: string; by: string; status: OfferStatus; pricing: Pricing; supervisor: Offer["supervisor"]; trainee: Offer["trainee"]; quoteAcceptedAt: string | null };
 
 export type AgreementFile = { path: string; name: string; size: number; sha256: string; uploadedAt: string; uploadedBy: string };
 /** Largest agreement file finance may upload. */
@@ -294,6 +298,7 @@ export const LOG_LABEL: Record<string, string> = {
   resent: "أعاد إرسال الرابط",
   auto_reminder: "أُرسل تذكير تلقائي",
   cancelled: "ألغى العرض",
+  edited: "عدّل عرض السعر وأرسله من جديد",
   agreement_uploaded: "رفع ملف الاتفاقية",
   agreement_file_removed: "حذف ملف الاتفاقية المرفوع",
   agreement_sent: "أرسل الاتفاقية للمتدرب",
