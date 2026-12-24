@@ -1,3 +1,4 @@
+import { leaveActive, type TraineeLeave } from "@/lib/trainee/leave";
 import { traineeRules } from "@/lib/qaba/compliance";
 import { resolveLifecycleStage } from "@/lib/lifecycle/stages";
 import { ackState } from "@/lib/supervision/sessionAcknowledgment";
@@ -40,6 +41,7 @@ type Trainee = {
   currentSupervisorId?: string | null; approvedFieldworkHours?: number; lifecycleStageChangedAt?: string; createdAt?: string;
   /** When the trainee was sent their account invitation. */
   invitedAt?: string;
+  leave?: TraineeLeave | null;
 };
 type Row = { id?: string; supervisorId?: string; format?: string; month?: string; traineeId: string; date?: string; createdAt?: string; duration?: number | string; status?: string; sessionId?: string; priorCreditId?: string; activityType?: string; traineeAcknowledgment?: { status?: string; note?: string | null } | null };
 type Session = { id: string; supervisorId?: string; type?: string; duration?: number | null; month?: string; traineeIds?: string[] };
@@ -87,7 +89,8 @@ export interface TraineeStanding {
 export function traineeStanding(trainee: Trainee, rows: Row[], today: string, windowStart: string): TraineeStanding {
   const stage = resolveLifecycleStage(trainee);
   const completed = stage === "completed";
-  const paused = stage === "approved_pause";
+  // On leave counts as an approved pause while it runs.
+  const paused = stage === "approved_pause" || (stage === "active_service" && leaveActive(trainee.leave, today));
   const serving = stage === "active_service" || paused;
   const required = traineeRules(trainee).total;
   const hours = round(Number(trainee.approvedFieldworkHours || 0));
