@@ -6,6 +6,8 @@ import { getAuthenticatedTrainee, hasActiveTraineeService } from "@/lib/auth/ser
 import type { FieldworkActivityType } from "@/types";
 import { getTraineeActivityLedger } from "@/lib/supervision/activityLedger";
 import { leaveActive, riyadhToday } from "@/lib/trainee/leave";
+import { canChangeOwnEntry } from "@/lib/fieldwork/ownEntry";
+import { isTime } from "@/lib/time/clock";
 
 /** Hours cannot be added or sent while the trainee is on leave. */
 const onLeave = (trainee: any) =>
@@ -36,9 +38,9 @@ const clean = (value: unknown, max = 2000) =>
     .slice(0, max);
 
 function durationBetween(start: string, end: string) {
+  if (!isTime(start) || !isTime(end)) return 0;
   const [sh, sm] = start.split(":").map(Number);
   const [eh, em] = end.split(":").map(Number);
-  if (![sh, sm, eh, em].every(Number.isFinite)) return 0;
   return Math.round(((eh * 60 + em - (sh * 60 + sm)) / 60) * 100) / 100;
 }
 
@@ -181,84 +183,94 @@ export async function PATCH(req: NextRequest) {
   if (leaveBlock) return leaveBlock;
   const body = await req.json();
   const { id, action } = body;
-  if (!id || !["submit", "update"].includes(action))
+  if (typeof id !== "string" || !id || id.includes("/") || !["submit", "update"].includes(action))
     return NextResponse.json({ error: "INVALID_ACTION" }, { status: 400 });
-  const ref = adminDb.collection("fieldworkActivities").doc(id);
-  const snap = await ref.get();
-  if (
-    !snap.exists ||
-    String(snap.data()?.activityType || "").startsWith("supervision_") ||
-    snap.data()?.traineeId !== trainee.id ||
-    !["draft", "revision_requested"].includes(snap.data()?.status)
-  ) {
-    return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
-  }
-  const locked = await adminDb
-    .collection("monthlyApprovals")
-    .doc(`${trainee.id}_${snap.data()?.month}`)
-    .get();
-  if (locked.exists && locked.data()?.locked)
-    return NextResponse.json({ error: "MONTH_LOCKED" }, { status: 409 });
+  const now = new Date().toISOString();
+  let changes: Record<string, unknown> = {};
   if (action === "update") {
     const date = clean(body.date, 10);
     const startTime = clean(body.startTime, 5);
     const endTime = clean(body.endTime, 5);
-    const duration = durationBetween(
-      startTime,
-      endTime,
-    );
-    if (!validActivityDate(date) || duration <= 0 || duration > 16 || !TYPES.has(body.activityType))
+    const duration = durationBetween(startTime, endTime);
+    if (duration <= 0 || duration > 16)
+      return NextResponse.json({ error: "INVALID_DURATION" }, { status: 400 });
+    if (!validActivityDate(date) || !TYPES.has(body.activityType))
       return NextResponse.json({ error: "INVALID_FIELDS" }, { status: 400 });
-    const isSupervision = String(body.activityType).startsWith("supervision_");
-    if (!isSupervision && !CATEGORIES.has(body.activityCategory))
+    if (!CATEGORIES.has(body.activityCategory))
       return NextResponse.json({ error: "ACTIVITY_CATEGORY_REQUIRED" }, { status: 400 });
-    if (isSupervision && (!['in_person', 'video'].includes(body.setting) || !['individual', 'group'].includes(body.format)))
-      return NextResponse.json({ error: "SUPERVISION_DETAILS_REQUIRED" }, { status: 400 });
-    const targetMonthApproval = await adminDb.collection("monthlyApprovals")
-      .doc(`${trainee.id}_${date.slice(0, 7)}`).get();
-    if (targetMonthApproval.exists && targetMonthApproval.data()?.locked)
-      return NextResponse.json({ error: "MONTH_LOCKED" }, { status: 409 });
     const fieldworkStart = clean((trainee as any).fieldworkStartDate, 10);
     const courseworkStart = clean((trainee as any).courseworkStartDate, 10);
     if (!fieldworkStart || !courseworkStart)
       return NextResponse.json({ error: "ELIGIBILITY_DATES_REQUIRED" }, { status: 409 });
     if (date < fieldworkStart || date < courseworkStart)
       return NextResponse.json({ error: "BEFORE_ELIGIBLE_START" }, { status: 400 });
-    const sameDay = await adminDb.collection("fieldworkActivities")
-      .where("traineeId", "==", trainee.id).where("date", "==", date).limit(100).get();
-    const overlaps = sameDay.docs.some((doc) => {
-      if (doc.id === id || doc.data().status === "rejected") return false;
-      const row = doc.data();
-      return startTime < row.endTime && endTime > row.startTime;
-    });
-    if (overlaps) return NextResponse.json({ error: "TIME_OVERLAP" }, { status: 409 });
-    await ref.update({
+    changes = {
       date,
       month: date.slice(0, 7),
       startTime,
       endTime,
       duration,
       activityType: body.activityType,
-      activityCategory: !isSupervision && CATEGORIES.has(body.activityCategory)
-        ? body.activityCategory
-        : null,
-      setting: isSupervision ? body.setting : null,
-      format: isSupervision ? body.format : null,
-      observedWithClient: isSupervision ? Boolean(body.observedWithClient) : false,
+      activityCategory: body.activityCategory,
+      setting: null,
+      format: null,
+      observedWithClient: false,
       centerName: clean(body.centerName, 200),
       clientCode: clean(body.clientCode, 80),
       planGoalId: clean(body.planGoalId, 100),
       evidenceNote: clean(body.evidenceNote, 1000),
       description: clean(body.description),
-      status: "submitted",
+    };
+  }
+  const activities = adminDb.collection("fieldworkActivities");
+  const approvals = adminDb.collection("monthlyApprovals");
+  const ref = activities.doc(String(id));
+  // Read and written together, so hours the supervisor decides on meanwhile are never overwritten.
+  const result = await adminDb.runTransaction(async (tx) => {
+    const current = (await tx.get(ref)).data();
+    if (!current || current.traineeId !== trainee.id || !canChangeOwnEntry(current)) return { error: "FORBIDDEN", status: 403 };
+    if (action === "submit" && current.status === "submitted") return null;
+    for (const month of new Set([current.month, changes.month || current.month]))
+      if ((await tx.get(approvals.doc(`${trainee.id}_${month}`))).data()?.locked) return { error: "MONTH_LOCKED", status: 409 };
+    if (action === "update") {
+      const sameDay = await tx.get(activities.where("traineeId", "==", trainee.id).where("date", "==", changes.date).limit(100));
+      const overlaps = sameDay.docs.some((doc) => {
+        const row = doc.data();
+        return doc.id !== ref.id && row.status !== "rejected" &&
+          String(changes.startTime) < row.endTime && String(changes.endTime) > row.startTime;
+      });
+      if (overlaps) return { error: "TIME_OVERLAP", status: 409 };
+    }
+    tx.update(ref, {
+      ...changes,
+      status: action === "update" && body.saveAsDraft && current.status === "draft" ? "draft" : "submitted",
       reviewerNote: null,
-      updatedAt: new Date().toISOString(),
+      updatedAt: now,
     });
-  } else
-    await ref.update({
-      status: "submitted",
-      reviewerNote: null,
-      updatedAt: new Date().toISOString(),
-    });
+    return null;
+  });
+  if (result) return NextResponse.json({ error: result.error }, { status: result.status });
+  return NextResponse.json({ success: true });
+}
+
+/** Deletes hours the trainee recorded by mistake; a copy is kept for the administration. */
+export async function DELETE(req: NextRequest) {
+  const trainee = await getAuthenticatedTrainee();
+  if (!trainee) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!hasActiveTraineeService(trainee))
+    return NextResponse.json({ error: "ASSIGNMENT_REQUIRED" }, { status: 403 });
+  const { id } = await req.json().catch(() => ({}));
+  if (typeof id !== "string" || !id || id.includes("/")) return NextResponse.json({ error: "INVALID_ACTION" }, { status: 400 });
+  const ref = adminDb.collection("fieldworkActivities").doc(id);
+  const result = await adminDb.runTransaction(async (tx) => {
+    const current = (await tx.get(ref)).data();
+    if (!current || current.traineeId !== trainee.id || !canChangeOwnEntry(current)) return { error: "FORBIDDEN", status: 403 };
+    if ((await tx.get(adminDb.collection("monthlyApprovals").doc(`${trainee.id}_${current.month}`))).data()?.locked)
+      return { error: "MONTH_LOCKED", status: 409 };
+    tx.set(adminDb.collection("deletedFieldworkActivities").doc(id), { ...current, deletedAt: new Date().toISOString(), deletedBy: trainee.id });
+    tx.delete(ref);
+    return null;
+  });
+  if (result) return NextResponse.json({ error: result.error }, { status: result.status });
   return NextResponse.json({ success: true });
 }
