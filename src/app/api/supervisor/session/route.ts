@@ -7,7 +7,7 @@ import {
   reverseSessionFromTrainee,
 } from "@/lib/supervision/sessionAccounting";
 import type { SessionType } from "@/types";
-import { SUPERVISOR_RECONCILIATION_OPEN } from "@/lib/supervision/editingPolicy";
+import { MONTH_LOCKED_MESSAGE } from "@/lib/supervision/monthLock";
 import { FieldValue, type Transaction, type DocumentReference, type DocumentData, type SetOptions } from "firebase-admin/firestore";
 
 export async function POST(req: NextRequest) {
@@ -109,14 +109,10 @@ export async function POST(req: NextRequest) {
       writes.push((transaction) => { transaction.update(ref, data); });
     },
     commit: () => adminDb.runTransaction(async (transaction) => {
-      const snapshots = await Promise.all(uniqueTraineeIds.map((traineeId) =>
-        transaction.get(adminDb.collection("monthlySnapshots")
-          .doc(`${supervisor.id}_${traineeId}_${month}`)),
-      ));
       const approvals = await Promise.all(uniqueTraineeIds.map((traineeId) =>
         transaction.get(adminDb.collection("monthlyApprovals").doc(`${traineeId}_${month}`)),
       ));
-      if (!SUPERVISOR_RECONCILIATION_OPEN && (snapshots.some((snapshot) => snapshot.data()?.lockedAt) || approvals.some((approval) => approval.data()?.locked))) {
+      if (approvals.some((approval) => approval.data()?.locked)) {
         throw new Error("MONTH_LOCKED");
       }
       writes.forEach((write) => write(transaction));
@@ -269,7 +265,7 @@ export async function POST(req: NextRequest) {
     await batch.commit();
   } catch (error) {
     if (error instanceof Error && error.message === "MONTH_LOCKED") {
-      return NextResponse.json({ error: "الشهر مقفل" }, { status: 409 });
+      return NextResponse.json({ error: MONTH_LOCKED_MESSAGE }, { status: 409 });
     }
     throw error;
   }
@@ -344,8 +340,8 @@ export async function PATCH(req: NextRequest) {
   const approval = await adminDb.collection("monthlyApprovals").doc(`${traineeId}_${month}`).get();
   if (!snapshot.exists)
     return NextResponse.json({ error: "Not found" }, { status: 404 });
-  if (!SUPERVISOR_RECONCILIATION_OPEN && (snapshot.data()?.lockedAt || approval.data()?.locked))
-    return NextResponse.json({ error: "Month locked" }, { status: 409 });
+  if (approval.data()?.locked)
+    return NextResponse.json({ error: MONTH_LOCKED_MESSAGE }, { status: 409 });
 
   await snapshotRef.update({
     workHours,
@@ -413,7 +409,7 @@ export async function DELETE(req: NextRequest) {
         Promise.all(ledgerRefs.map((ref) => transaction.get(ref))),
       ]);
 
-      if (!SUPERVISOR_RECONCILIATION_OPEN && (snapshotDocs.some((snapshot) => snapshot.data()?.lockedAt) || approvalDocs.some((approval) => approval.data()?.locked))) {
+      if (approvalDocs.some((approval) => approval.data()?.locked)) {
         throw new Error("MONTH_LOCKED");
       }
 
@@ -459,7 +455,7 @@ export async function DELETE(req: NextRequest) {
     if (code === "FORBIDDEN")
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     if (code === "MONTH_LOCKED")
-      return NextResponse.json({ error: "الشهر مقفل" }, { status: 409 });
+      return NextResponse.json({ error: MONTH_LOCKED_MESSAGE }, { status: 409 });
     throw error;
   }
 

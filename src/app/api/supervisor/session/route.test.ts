@@ -5,10 +5,6 @@ const mocks = vi.hoisted(() => ({
   logActivity: vi.fn(),
   collection: vi.fn(),
   runTransaction: vi.fn(),
-  reconciliationOpen: false,
-}));
-vi.mock("@/lib/supervision/editingPolicy", () => ({
-  get SUPERVISOR_RECONCILIATION_OPEN() { return mocks.reconciliationOpen; },
 }));
 
 vi.mock("server-only", () => ({}));
@@ -24,6 +20,7 @@ vi.mock("@/lib/firebase/admin", () => ({
 }));
 
 import { DELETE, POST } from "./route";
+import { MONTH_LOCKED_MESSAGE } from "@/lib/supervision/monthLock";
 
 type StoredDocument = { exists: boolean; data: () => Record<string, unknown> };
 
@@ -79,7 +76,6 @@ function setupDocuments(
 describe("DELETE /api/supervisor/session", () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mocks.reconciliationOpen = false;
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-09-21T10:00:00.000Z"));
     mocks.getAuthenticatedSupervisor.mockResolvedValue({
@@ -95,18 +91,6 @@ describe("DELETE /api/supervisor/session", () => {
     expect(mocks.collection).not.toHaveBeenCalled();
   });
 
-  it("allows historical sessions in locked months during reconciliation", async () => {
-    mocks.reconciliationOpen = true;
-    vi.setSystemTime(new Date("2026-10-13T10:00:00Z"));
-    const { updates } = setupDocuments({}, { lockedAt: "2026-09-30" }, { currentSupervisorId: "supervisor-1" }, { locked: true });
-    const response = await POST(new Request("http://localhost/api/supervisor/session", {
-      method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "individual", date: "2026-09-20", duration: 1, traineeIds: ["trainee-1"] }),
-    }) as never);
-    expect(response.status).toBe(200);
-    expect(updates.some((item) => item.path.startsWith("fieldworkActivities/"))).toBe(true);
-  });
-
   it("rejects a session owned by another supervisor", async () => {
     setupDocuments({
       supervisorId: "supervisor-2",
@@ -117,7 +101,7 @@ describe("DELETE /api/supervisor/session", () => {
     expect(mocks.runTransaction).not.toHaveBeenCalled();
   });
 
-  it("rejects deletion when the monthly snapshot is locked", async () => {
+  it("rejects deletion when the month is locked", async () => {
     setupDocuments(
       {
         supervisorId: "supervisor-1",
@@ -126,11 +110,11 @@ describe("DELETE /api/supervisor/session", () => {
         type: "individual",
         duration: 1,
       },
-      { lockedAt: "2026-09-20T00:00:00.000Z" },
+      {}, {}, { locked: true },
     );
     const response = await DELETE(request("session-1"));
     expect(response.status).toBe(409);
-    expect(await response.json()).toEqual({ error: "الشهر مقفل" });
+    expect(await response.json()).toEqual({ error: MONTH_LOCKED_MESSAGE });
   });
   it("rejects a new session when only the administrative approval is locked", async () => {
     const { updates } = setupDocuments({}, {}, { currentSupervisorId: "supervisor-1" }, { locked: true });
@@ -140,6 +124,14 @@ describe("DELETE /api/supervisor/session", () => {
     }) as never);
     expect(response.status).toBe(409);
     expect(updates).toEqual([]);
+  });
+  it("ignores an old snapshot lock that no screen can open", async () => {
+    setupDocuments({}, { lockedAt: "2026-09-30" }, { currentSupervisorId: "supervisor-1" });
+    const response = await POST(new Request("http://localhost/api/supervisor/session", {
+      method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ type: "individual", date: "2026-09-20", duration: 1, traineeIds: ["trainee-1"] }),
+    }) as never);
+    expect(response.status).toBe(200);
   });
   it("atomically saves the supervisor session and its activity ledger row", async () => {
     const { updates } = setupDocuments({}, {}, { currentSupervisorId: "supervisor-1" });
@@ -158,8 +150,9 @@ describe("DELETE /api/supervisor/session", () => {
     async (type) => {
       const { updates } = setupDocuments(
         {},
-        { lockedAt: "2026-09-20T00:00:00.000Z" },
+        {},
         { currentSupervisorId: "supervisor-1" },
+        { locked: true },
       );
       // A group request includes another owned trainee; the first is locked.
       if (type === "group") {
@@ -178,7 +171,7 @@ describe("DELETE /api/supervisor/session", () => {
           traineeIds: type === "group" ? ["trainee-1", "trainee-2"] : ["trainee-1"] }),
       }) as never);
       expect(response.status).toBe(409);
-      expect(await response.json()).toEqual({ error: "الشهر مقفل" });
+      expect(await response.json()).toEqual({ error: MONTH_LOCKED_MESSAGE });
       expect(updates).toEqual([]);
       expect(mocks.logActivity).not.toHaveBeenCalled();
     },

@@ -16,6 +16,8 @@ export async function GET(req: NextRequest) {
     .orderBy('month', 'desc')
     .get();
 
-  const snapshots = snap.docs.map(d => ({ id: d.id, ...d.data() }));
+  const approvals = await adminDb.collection('monthlyApprovals').where('traineeId', '==', traineeId).get();
+  const lockedMonths = new Set(approvals.docs.filter(d => d.data().locked).map(d => d.data().month));
+  const snapshots = snap.docs.map(d => ({ id: d.id, ...d.data(), locked: lockedMonths.has(d.data().month) }));
   return NextResponse.json({ snapshots });
 }
