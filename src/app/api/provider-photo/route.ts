@@ -1,6 +1,7 @@
 export const runtime = "nodejs";
 import { NextRequest, NextResponse } from "next/server";
-import { adminAuth, adminDb, adminStorage } from "@/lib/firebase/admin";
+import { adminAuth, adminDb } from "@/lib/firebase/admin";
+import { deleteFile, readFile, saveFile } from "@/lib/drive/fileStore";
 import { cookies } from "next/headers";
 import { normalizeProviderPhotoUrl } from "@/lib/providerPhoto";
 
@@ -41,19 +42,21 @@ export async function POST(req: NextRequest) {
         ? "webp"
         : "jpg";
   const path = `provider-photos/${providerId}/${Date.now()}.${ext}`;
-  await adminStorage
-    .bucket()
-    .file(path)
-    .save(Buffer.from(await file.arrayBuffer()), {
-      contentType: file.type,
-      metadata: { cacheControl: "public,max-age=86400" },
-    });
-  const photo = `/api/provider-photo?id=${encodeURIComponent(providerId)}`;
+  try {
+    await saveFile(path, new Uint8Array(await file.arrayBuffer()), { contentType: file.type });
+  } catch (error) {
+    console.error("[provider-photo] save", error);
+    return NextResponse.json({ error: "UPLOAD_FAILED" }, { status: 503 });
+  }
+  const previous = String(provider.data()?.photoPath || "");
+  // The version makes browsers drop the photo they cached before.
+  const photo = `/api/provider-photo?id=${encodeURIComponent(providerId)}&v=${Date.now()}`;
   await provider.ref.update({
     photo,
     photoPath: path,
     updatedAt: new Date().toISOString(),
   });
+  if (previous) await deleteFile(previous).catch((error) => console.error("[provider-photo] old photo", error));
   return NextResponse.json({ success: true, photo });
 }
 
@@ -88,14 +91,11 @@ export async function GET(req: NextRequest) {
       },
     });
   }
-  const target = adminStorage.bucket().file(String(provider.data()!.photoPath));
-  const [[meta], [buffer]] = await Promise.all([
-    target.getMetadata(),
-    target.download(),
-  ]);
-  return new NextResponse(new Uint8Array(buffer), {
+  const stored = await readFile(String(provider.data()!.photoPath));
+  if (!stored) return new NextResponse(null, { status: 404 });
+  return new NextResponse(Buffer.from(stored.bytes), {
     headers: {
-      "Content-Type": meta.contentType || "image/jpeg",
+      "Content-Type": stored.contentType || "image/jpeg",
       "Cache-Control": "public, max-age=3600, stale-while-revalidate=86400",
     },
   });

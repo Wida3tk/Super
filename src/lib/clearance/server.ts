@@ -1,7 +1,8 @@
 import "server-only";
 
 import crypto from "node:crypto";
-import { adminDb, adminStorage } from "@/lib/firebase/admin";
+import { adminDb } from "@/lib/firebase/admin";
+import { deleteFile, readFile, saveFile } from "@/lib/drive/fileStore";
 import { sendAgreementEmail } from "@/lib/email/emailService";
 import { saveSupervisionPdf } from "@/lib/drive/supervisionDrive";
 import { ADMIN_EMAIL, LICENSES, SERVICE_LABEL, type ServiceType, type TraineeLicense } from "@/lib/agreements/model";
@@ -168,8 +169,9 @@ export async function signClearance(token: string, signature: string, meta: { ua
   const signedAt = new Date().toISOString();
   const signed: Clearance = { ...c, status: "signed", signature, signedAt, log: [...c.log, entry("signed", c.trainee.email, c.trainee.name, meta)] };
   const pdf = await renderClearancePdf(signed);
-  const path = `clearances/${c.id}/${c.docNo}.pdf`;
-  await adminStorage.bucket().file(path).save(Buffer.from(pdf), { contentType: "application/pdf", resumable: false, metadata: { metadata: { clearanceId: c.id } } });
+  // Unique per attempt: a second click must not touch the file the first one signed.
+  const path = `clearances/${c.id}/${c.docNo}-${crypto.randomUUID()}.pdf`;
+  await saveFile(path, pdf, { contentType: "application/pdf", meta: { clearanceId: c.id } });
   const sha = crypto.createHash("sha256").update(pdf).digest("hex");
   const ok = await adminDb.runTransaction(async (tx) => {
     const now = asClearance(await tx.get(clearancesCol().doc(c.id)));
@@ -177,7 +179,10 @@ export async function signClearance(token: string, signature: string, meta: { ua
     tx.update(clearancesCol().doc(c.id), { status: "signed", signature, signedAt, log: signed.log, pdfPath: path, pdfSha256: sha, updatedAt: signedAt });
     return true;
   });
-  if (!ok) return { error: "WRONG_STEP" as const };
+  if (!ok) {
+    await deleteFile(path).catch((e) => console.error("[clearance] unused file", e));
+    return { error: "WRONG_STEP" as const };
+  }
 
   try {
     const file = await saveSupervisionPdf({ folder: "المخالصات المالية", fileName: clearanceFileName(signed), pdf, appProperties: { sulukeraType: "clearance", clearanceId: c.id } });
@@ -212,7 +217,8 @@ export async function signClearance(token: string, signature: string, meta: { ua
 
 export async function readClearancePdf(c: Clearance) {
   if (!c.pdfPath) return null;
-  const [buffer] = await adminStorage.bucket().file(c.pdfPath).download();
-  if (c.pdfSha256 && crypto.createHash("sha256").update(buffer).digest("hex") !== c.pdfSha256) throw new Error("clearance file changed in storage");
-  return new Uint8Array(buffer);
+  const stored = await readFile(c.pdfPath);
+  if (!stored) return null;
+  if (c.pdfSha256 && crypto.createHash("sha256").update(stored.bytes).digest("hex") !== c.pdfSha256) throw new Error("clearance file changed in storage");
+  return stored.bytes;
 }

@@ -33,7 +33,11 @@ export async function POST(req: NextRequest) {
   if (!pages) return NextResponse.json({ error: "NOT_PDF", message: "الملف ليس PDF صالحًا. احفظ ملف Word بصيغة PDF ثم ارفعه." }, { status: 400 });
 
   const actor = finance.user.email || "admin";
-  const stored = await storeAgreementFile(id, bytes, file.name || "agreement.pdf", actor);
+  const stored = await storeAgreementFile(id, bytes, file.name || "agreement.pdf", actor).catch((e) => {
+    console.error("[agreements] store file", e);
+    return null;
+  });
+  if (!stored) return NextResponse.json({ error: "STORAGE_FAILED", message: "تعذّر حفظ الملف الآن. حاول بعد قليل." }, { status: 503 });
   const now = new Date().toISOString();
   const { token, hash } = newToken();
   const result = await adminDb.runTransaction(async (tx) => {

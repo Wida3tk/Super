@@ -24,7 +24,7 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
   let canonicalProfileId = "";
 
   try {
-    const { adminDb, adminStorage } = await import("@/lib/firebase/admin");
+    const { adminDb } = await import("@/lib/firebase/admin");
     let snap = await adminDb.collection("supervisors").doc(id).get();
     if (!snap.exists) {
       const linked = await adminDb
@@ -55,18 +55,9 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
           hasEditorialProfile: true,
         }
       : operational;
-    if (supervisor.photoPath) {
-      try {
-        const [signedPhoto] = await adminStorage
-          .bucket()
-          .file(supervisor.photoPath)
-          .getSignedUrl({
-            action: "read",
-            expires: Date.now() + 60 * 60 * 1000,
-          });
-        supervisor.photo = signedPhoto;
-      } catch {}
-    } else if (operational.photo) {
+    if (String(operational.photo || "").startsWith("/api/provider-photo?")) {
+      supervisor.photo = operational.photo;
+    } else if (operational.photo || operational.photoPath) {
       supervisor.photo = `/api/provider-photo?id=${encodeURIComponent(snap.id)}`;
     }
 

@@ -2,7 +2,8 @@ import "server-only";
 
 import crypto from "node:crypto";
 import { PDFDocument } from "pdf-lib";
-import { adminDb, adminStorage } from "@/lib/firebase/admin";
+import { adminDb } from "@/lib/firebase/admin";
+import { deleteFile, readFile, saveFile } from "@/lib/drive/fileStore";
 import { sendAgreementEmail } from "@/lib/email/emailService";
 import { saveAgreementPdf } from "@/lib/drive/supervisionDrive";
 import { initialTargets } from "@/lib/postLicense";
@@ -127,20 +128,21 @@ export async function checkAgreementPdf(bytes: Uint8Array) {
 
 export async function storeAgreementFile(offerId: string, bytes: Uint8Array, name: string, by: string): Promise<AgreementFile> {
   const path = agreementFilePath(offerId);
-  await adminStorage.bucket().file(path).save(Buffer.from(bytes), { contentType: "application/pdf", resumable: false, metadata: { metadata: { offerId } } });
+  await saveFile(path, bytes, { contentType: "application/pdf", meta: { offerId } });
   return { path, name: name.slice(0, 200), size: bytes.length, sha256: crypto.createHash("sha256").update(bytes).digest("hex"), uploadedAt: new Date().toISOString(), uploadedBy: by };
 }
 
 export async function readAgreementFile(file: AgreementFile) {
-  const [buffer] = await adminStorage.bucket().file(file.path).download();
-  if (crypto.createHash("sha256").update(buffer).digest("hex") !== file.sha256) throw new Error("agreement file changed in storage");
-  return new Uint8Array(buffer);
+  const stored = await readFile(file.path);
+  if (!stored) throw new Error("agreement file missing from storage");
+  if (crypto.createHash("sha256").update(stored.bytes).digest("hex") !== file.sha256) throw new Error("agreement file changed in storage");
+  return stored.bytes;
 }
 
 /** Old files are kept only while nothing references them: called after a replace or remove. */
 export async function deleteAgreementFile(file?: AgreementFile | null) {
   if (!file) return;
-  try { await adminStorage.bucket().file(file.path).delete(); } catch (e) { console.error("[agreements] delete file", e); }
+  try { await deleteFile(file.path); } catch (e) { console.error("[agreements] delete file", e); }
 }
 export const quoteFileName = (o: Offer) => `عرض سعر خدمة الإشراف - ${o.trainee.name} - ${o.quoteNo}.pdf`;
 export const agreementFileName = (o: Offer) => `اتفاقية خدمة الإشراف - ${o.trainee.name} & ${o.supervisor.name} - ${o.agreementNo}.pdf`;

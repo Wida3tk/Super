@@ -1,7 +1,8 @@
 export const runtime = "nodejs";
 export const maxDuration = 60;
 import { NextRequest, NextResponse } from "next/server";
-import { adminDb, adminStorage } from "@/lib/firebase/admin";
+import { adminDb } from "@/lib/firebase/admin";
+import { readFile, readFileInfo, saveFile } from "@/lib/drive/fileStore";
 import {
   getAuthenticatedSupervisor,
   getAuthenticatedTrainee,
@@ -38,18 +39,9 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "INVALID_FILE" }, { status: 400 });
     const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_").slice(-120);
     const path = `supervision-documents/${traineeId}/${Date.now()}-${crypto.randomUUID()}-${safeName}`;
-    const target = adminStorage.bucket().file(path);
-    await target.save(Buffer.from(await file.arrayBuffer()), {
+    await saveFile(path, new Uint8Array(await file.arrayBuffer()), {
       contentType: file.type,
-      resumable: false,
-      validation: "crc32c",
-      metadata: {
-        metadata: {
-          traineeId,
-          supervisorId: supervisor.id,
-          originalName: file.name,
-        },
-      },
+      meta: { traineeId, supervisorId: supervisor.id, originalName: file.name },
     });
     return NextResponse.json({ fileName: file.name, fileUrl: path, path });
   } catch (error) {
@@ -67,22 +59,24 @@ export async function GET(req: NextRequest) {
   const path = req.nextUrl.searchParams.get("path") || "";
   if (!path.startsWith("supervision-documents/"))
     return NextResponse.json({ error: "INVALID_PATH" }, { status: 400 });
-  const target = adminStorage.bucket().file(path);
-  const [meta] = await target.getMetadata();
-  if (supervisor && meta.metadata?.uploadedByAssistant) {
-    const record = await adminDb.collection("trainees").doc(String(meta.metadata.traineeId || "invalid")).get();
+  const info = await readFileInfo(path);
+  if (!info) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  const { meta } = info;
+  if (supervisor && meta.uploadedByAssistant) {
+    const record = await adminDb.collection("trainees").doc(String(meta.traineeId || "invalid")).get();
     if (!record.exists || record.data()?.currentSupervisorId !== supervisor.id) return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
   }
   if (
-    (supervisor && !meta.metadata?.uploadedByAssistant && meta.metadata?.supervisorId !== supervisor.id) ||
-    (trainee && meta.metadata?.traineeId !== trainee.id)
+    (supervisor && !meta.uploadedByAssistant && meta.supervisorId !== supervisor.id) ||
+    (trainee && meta.traineeId !== trainee.id)
   )
     return NextResponse.json({ error: "FORBIDDEN" }, { status: 403 });
-  const [buffer] = await target.download();
-  return new NextResponse(new Uint8Array(buffer), {
+  const stored = await readFile(path);
+  if (!stored) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+  return new NextResponse(Buffer.from(stored.bytes), {
     headers: {
-      "Content-Type": meta.contentType || "application/octet-stream",
-      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(meta.metadata?.originalName || "document")}`,
+      "Content-Type": info.contentType || "application/octet-stream",
+      "Content-Disposition": `attachment; filename*=UTF-8''${encodeURIComponent(meta.originalName || "document")}`,
     },
   });
 }
