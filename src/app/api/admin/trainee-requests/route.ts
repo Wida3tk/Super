@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/serverAuth";
 import { adminDb } from "@/lib/firebase/admin";
+import { logActivity } from "@/lib/activityLog";
+import { leaveFromRequest, leaveOpen, riyadhToday, type TraineeLeave } from "@/lib/trainee/leave";
+import { announceTraineeLeave, endTraineeLeave } from "@/lib/trainee/leaveServer";
 
 export async function PATCH(request: NextRequest) {
   const admin = await requireAdmin();
@@ -36,13 +39,25 @@ export async function PATCH(request: NextRequest) {
     updatedAt: now,
   });
   const traineeRef = adminDb.collection("trainees").doc(data.traineeId);
-  if (decision === "approved" && data.type === "defer")
-    batch.update(traineeRef, {
-      status: "paused",
-      pauseStartDate: data.startDate,
-      expectedReturnDate: data.returnDate,
-      updatedAt: now,
-    });
+  // An approved postponement is a leave with the requested dates: service stays open until it
+  // starts, hours stop while it runs, and it ends by itself on the return date.
+  let newLeave: TraineeLeave | null = null;
+  if (decision === "approved" && data.type === "defer") {
+    const current = (await traineeRef.get()).data();
+    if (!current)
+      return NextResponse.json({ error: "TRAINEE_NOT_FOUND" }, { status: 404 });
+    const result = leaveFromRequest(
+      { id, startDate: data.startDate, returnDate: data.returnDate },
+      current.leave,
+      riyadhToday(),
+      now,
+    );
+    if ("error" in result)
+      return NextResponse.json({ error: result.error }, { status: 409 });
+    batch.update(traineeRef, { leave: result.leave, updatedAt: now });
+    batch.update(ref, { leaveLinked: true });
+    if (result.announce) newLeave = result.leave;
+  }
   if (decision === "approved" && data.type === "withdraw")
     batch.update(traineeRef, {
       status: "withdrawn",
@@ -159,7 +174,12 @@ export async function PATCH(request: NextRequest) {
     createdAt: now,
   });
   await batch.commit();
-  return NextResponse.json({ success: true });
+  if (newLeave) {
+    await logActivity({ type: "trainee_leave_set", message: `اعتمدت الإدارة طلب التأجيل، والعودة ${newLeave.until}`, traineeId: data.traineeId, meta: { from: newLeave.from, until: newLeave.until, requestId: id } });
+    // The decision is saved; a failed notice must not report it as failed.
+    await announceTraineeLeave(data.traineeId, newLeave).catch((e) => console.error("[trainee-requests] leave notice", e));
+  }
+  return NextResponse.json({ success: true, ...(data.type === "defer" && decision === "approved" ? { leaveLinked: true } : {}) });
 }
 
 export async function POST(request: NextRequest) {
@@ -168,6 +188,17 @@ export async function POST(request: NextRequest) {
     return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const body = await request.json(),
     traineeId = String(body.traineeId || "");
+  // Ends the leave that came from this request, before its return date.
+  if (body.action === "end_leave") {
+    const requestId = String(body.id || "");
+    const leave = traineeId ? (await adminDb.collection("trainees").doc(traineeId).get()).data()?.leave : null;
+    if (!requestId || leave?.requestId !== requestId || !leaveOpen(leave, riyadhToday()))
+      return NextResponse.json({ error: "NO_ACTIVE_LEAVE" }, { status: 409 });
+    const result = await endTraineeLeave(traineeId);
+    if ("error" in result)
+      return NextResponse.json({ error: result.error }, { status: 409 });
+    return NextResponse.json({ success: true });
+  }
   if (!traineeId || body.action !== "resume")
     return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
   const ref = adminDb.collection("trainees").doc(traineeId),

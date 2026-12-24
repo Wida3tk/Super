@@ -47,6 +47,15 @@ export async function setTraineeLeave(traineeId: string, input: { from?: string;
   await p.ref.update({ leave, updatedAt: leave.setAt });
   await logActivity({ type: "trainee_leave_set", message: `سجّل المرشد الأكاديمي إجازة للمتدرب حتى ${dates.until}`, traineeId, meta: { ...dates, reason } });
 
+  await announceTraineeLeave(traineeId, leave, p);
+  return { success: true as const, leave };
+}
+
+/** Tells the trainee and the supervisor about a leave that was just saved. */
+export async function announceTraineeLeave(traineeId: string, dates: Pick<TraineeLeave, "from" | "until">, known?: Party) {
+  const p = known || (await parties(traineeId));
+  if (!p) return;
+  const today = riyadhToday();
   const name = String(p.trainee.name || "المتدرب");
   const startsToday = dates.from === today;
   const period = startsToday ? `من اليوم حتى ${arabicDay(addDays(dates.until, -1))}` : `من ${arabicDay(dates.from)} حتى ${arabicDay(addDays(dates.until, -1))}`;
@@ -58,7 +67,6 @@ export async function setTraineeLeave(traineeId: string, input: { from?: string;
   await email(p,
     { subject: "تم تسجيل إجازتك", title: `مرحبًا ${name}`, lines: [`سجّلنا إجازتك ${period}.`, `موعد عودتك ${back}، وسنذكّرك قبلها بيوم.`, "خلال الإجازة تتوقف إضافة الساعات، وتعود تلقائيًا يوم عودتك. إذا رجعت قبل الموعد، أبلغ المرشد الأكاديمي من المحادثات ليفتحها لك."] },
     { subject: `${name} في إجازة`, title: `مرحبًا ${p.supervisor?.name || ""}`.trim(), lines: [`المتدرب ${name} في إجازة ${period}.`, `موعد عودته ${back}، وسنذكّرك قبلها بيوم.`] });
-  return { success: true as const, leave };
 }
 
 export async function endTraineeLeave(traineeId: string) {

@@ -51,6 +51,12 @@ describe("traineeStanding", () => {
     expect(traineeStanding(t({ status: "onboarding" }), [], today, windowStart).standing).toBeNull();
   });
 
+  it("treats a running leave as an approved pause, and only while it runs", () => {
+    const leave = (from: string, until: string) => ({ leave: { from, until, setAt: "2026-10-01" } });
+    expect(traineeStanding(t(leave("2026-10-20", "2026-11-20")), [], today, windowStart)).toMatchObject({ standing: "on_track", paused: true, serving: true });
+    expect(traineeStanding(t(leave("2026-11-20", "2026-12-01")), [], today, windowStart)).toMatchObject({ standing: "inactive", paused: false });
+  });
+
   it("gives a newly assigned trainee time before calling them inactive", () => {
     expect(traineeStanding(t({ lifecycleStageChangedAt: "2026-10-30", approvedFieldworkHours: 0 }), [], today, windowStart).standing).toBe("new");
     expect(traineeStanding(t({ lifecycleStageChangedAt: "2026-10-01", approvedFieldworkHours: 0 }), [], today, windowStart).standing).toBe("inactive");

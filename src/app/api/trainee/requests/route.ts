@@ -25,7 +25,7 @@ export async function POST(request: NextRequest) {
     type === "defer" &&
     (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) ||
       !/^\d{4}-\d{2}-\d{2}$/.test(returnDate) ||
-      returnDate < startDate)
+      returnDate <= startDate)
   ) {
     return NextResponse.json({ error: "INVALID_DATES" }, { status: 400 });
   }

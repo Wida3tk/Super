@@ -12,6 +12,8 @@ export interface TraineeLeave {
   setAt: string;
   /** Set when the advisor ends the leave before the return date. */
   endedAt?: string;
+  /** The trainee's postponement request this leave was approved from. */
+  requestId?: string;
   /** The return date the reminder was sent for, so it goes out once. */
   reminderSentFor?: string;
 }
@@ -54,6 +56,32 @@ export function validateLeave(input: { from?: string; until?: string }, today: s
   if (until <= from) return { error: "RETURN_BEFORE_START" };
   if (daysBetween(from, until) > MAX_LEAVE_DAYS) return { error: "TOO_LONG" };
   return { from, until };
+}
+
+/** Leave that is running or still to come. */
+export const leaveOpen = (leave: TraineeLeave | null | undefined, today: string): leave is TraineeLeave => leaveActive(leave, today) || leaveUpcoming(leave, today);
+
+/**
+ * The leave an approved postponement request turns into. Approved after its start, it runs from
+ * today. A leave already recorded for the same return date is linked, not announced twice; any
+ * other open leave has to be ended first.
+ */
+export function leaveFromRequest(
+  request: { id: string; startDate?: string; returnDate?: string },
+  current: TraineeLeave | null | undefined,
+  today: string,
+  setAt: string,
+): { leave: TraineeLeave; announce: boolean } | { error: LeaveError | "LEAVE_EXISTS" } {
+  const start = String(request.startDate || "");
+  if (!isDay(start)) return { error: "INVALID_DATES" };
+  const dates = validateLeave({ from: start < today ? today : start, until: request.returnDate }, today);
+  if ("error" in dates) return dates;
+  if (leaveOpen(current, today)) {
+    const sameStart = current.from === start || (current.from <= today && start <= today);
+    if (current.until !== dates.until || !sameStart) return { error: "LEAVE_EXISTS" };
+    return { leave: { ...current, requestId: request.id }, announce: false };
+  }
+  return { leave: { ...dates, setAt, requestId: request.id }, announce: true };
 }
 
 const MONTHS = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];

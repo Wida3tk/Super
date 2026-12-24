@@ -1,5 +1,6 @@
 "use client";
 import { useState } from "react";
+import { riyadhToday } from "@/lib/trainee/leave";
 const typeLabel: Record<string, string> = {
   defer: "تأجيل الإشراف",
   withdraw: "انسحاب",
@@ -10,6 +11,13 @@ const statusLabel: Record<string, string> = {
   pending: "بانتظار المراجعة",
   approved: "مقبول",
   rejected: "مرفوض",
+};
+const errorLabel: Record<string, string> = {
+  LEAVE_EXISTS: "للمتدرب إجازة مسجّلة بتواريخ مختلفة. أنهِها من ملفه أولًا ثم وافق على الطلب.",
+  RETURN_BEFORE_START: "موعد العودة المطلوب انتهى. ارفض الطلب ليقدّم المتدرب تواريخ جديدة.",
+  INVALID_DATES: "تواريخ الطلب غير صالحة. ارفض الطلب ليقدّم المتدرب تواريخ جديدة.",
+  NOT_PENDING: "اتُّخذ قرار في هذا الطلب. حدّث الصفحة.",
+  NO_ACTIVE_LEAVE: "لا توجد إجازة قائمة من هذا الطلب.",
 };
 export default function TraineeRequestsManager({
   initialRequests,
@@ -38,18 +46,19 @@ export default function TraineeRequestsManager({
         newSupervisorId,
       }),
     });
+    const data = await r.json().catch(() => ({}));
     if (r.ok) {
       setItems((c) =>
         c.map((x) =>
           x.id === selected.id
-            ? { ...x, status: decision, adminNote: note }
+            ? { ...x, status: decision, adminNote: note, leaveLinked: !!data.leaveLinked }
             : x,
         ),
       );
       setSelected(null);
       setNote("");
       setNewSupervisorId("");
-    } else setMessage("تعذر حفظ القرار.");
+    } else setMessage(errorLabel[data.error] || "تعذر حفظ القرار.");
     setSaving(false);
   }
   return (
@@ -168,7 +177,13 @@ export default function TraineeRequestsManager({
                 borderRadius: 8,
               }}
             >
-              من {selected.startDate} إلى {selected.returnDate}
+              من {selected.startDate}، والعودة {selected.returnDate}
+              {selected.status === "pending" && (
+                <div style={{ color: "#64748b", marginTop: 6, lineHeight: 1.7 }}>
+                  عند الموافقة تُسجَّل إجازة بهذه التواريخ، وتتوقف إضافة الساعات
+                  خلالها، ويصل بريد للمتدرب ومشرفه.
+                </div>
+              )}
             </div>
           )}
           {selected.type === "change_supervisor" &&
@@ -257,7 +272,7 @@ export default function TraineeRequestsManager({
               </button>
             </div>
           )}
-          {selected.type === "defer" && selected.status === "approved" && (
+          {selected.type === "defer" && selected.status === "approved" && (!selected.leaveLinked || riyadhToday() < selected.returnDate) && (
             <button
               disabled={saving}
               onClick={async () => {
@@ -266,14 +281,16 @@ export default function TraineeRequestsManager({
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({
-                    action: "resume",
+                    action: selected.leaveLinked ? "end_leave" : "resume",
+                    id: selected.id,
                     traineeId: selected.traineeId,
                   }),
                 });
+                const data = await response.json().catch(() => ({}));
                 setMessage(
                   response.ok
-                    ? "تمت إعادة تفعيل المتدرب."
-                    : "تعذر إعادة التفعيل.",
+                    ? selected.leaveLinked ? "انتهت الإجازة، ويقدر المتدرب يسجّل ساعاته." : "تمت إعادة تفعيل المتدرب."
+                    : errorLabel[data.error] || "تعذر إعادة التفعيل.",
                 );
                 setSaving(false);
               }}
@@ -285,7 +302,7 @@ export default function TraineeRequestsManager({
                 color: "#fff",
               }}
             >
-              إعادة المتدرب إلى الحالة النشطة
+              {selected.leaveLinked ? "إنهاء الإجازة قبل موعدها" : "إعادة المتدرب إلى الحالة النشطة"}
             </button>
           )}
           <p style={{ fontSize: 10, color: "#94a3b8", marginTop: 12 }}>
