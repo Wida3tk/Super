@@ -16,6 +16,9 @@ import SupervisionProgress from "./SupervisionProgress";
 import TraineeWelcome from "./TraineeWelcome";
 import { addDays, arabicDay, leaveActive, leaveUpcoming, riyadhToday } from "@/lib/trainee/leave";
 import SessionAcknowledgments from "./SessionAcknowledgments";
+import { ClockToggle, TimeField, useClock } from "@/components/ui/TimeField";
+import { formatClock } from "@/lib/time/clock";
+import { canChangeOwnEntry } from "@/lib/fieldwork/ownEntry";
 import { ackState } from "@/lib/supervision/sessionAcknowledgment";
 import {
   AttendanceRecord,
@@ -87,6 +90,11 @@ export default function TraineeFieldworkDashboard({
   const setOpen = (value: boolean) => {
     if (value && onLeave) { setActiveTab("overview"); setLeaveNudge((n) => n + 1); window.scrollTo({ top: 0, behavior: "smooth" }); return; }
     setOpenRaw(value);
+    if (!value) {
+      setError("");
+      // Leaving an edit must not turn the next new entry into a change of the same record.
+      if (editingId) { setEditingId(null); setForm(emptyForm()); }
+    }
   };
   const [chatId, setChatId] = useState<string | null>(null);
   // Email links open the conversation: ?tab=messages&chat=<id>.
@@ -109,7 +117,7 @@ export default function TraineeFieldworkDashboard({
   );
   const [approvalMessage, setApprovalMessage] = useState("");
   const [meetings, setMeetings] = useState(supervisionFile?.meetings || []);
-  const [form, setForm] = useState({
+  const emptyForm = () => ({
     date: new Date().toISOString().slice(0, 10),
     startTime: "",
     endTime: "",
@@ -124,6 +132,11 @@ export default function TraineeFieldworkDashboard({
     observedWithClient: false,
     description: "",
   });
+  const [form, setForm] = useState(emptyForm);
+  const [clock, setClock] = useClock();
+  const [listError, setListError] = useState("");
+  const editingStatus = editingId ? activities.find((a) => a.id === editingId)?.status : undefined;
+  const editingDraft = editingStatus === "draft";
   const isSupervision = form.activityType.startsWith("supervision_");
   const duration = useMemo(() => {
     if (!form.startTime || !form.endTime) return 0;
@@ -243,8 +256,8 @@ export default function TraineeFieldworkDashboard({
     setForm({
       ...form,
       date: activity.date,
-      startTime: activity.startTime,
-      endTime: activity.endTime,
+      startTime: activity.startTime || "",
+      endTime: activity.endTime || "",
       activityType: activity.activityType,
       activityCategory: activity.activityCategory || "service_delivery",
       centerName: activity.centerName || "",
@@ -296,7 +309,7 @@ export default function TraineeFieldworkDashboard({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(
         editingId
-          ? { ...form, id: editingId, action: "update" }
+          ? { ...form, id: editingId, action: "update", saveAsDraft }
           : { ...form, saveAsDraft },
       ),
     });
@@ -310,6 +323,7 @@ export default function TraineeFieldworkDashboard({
         ON_LEAVE: "أنت في إجازة، وإضافة الساعات متوقفة حتى موعد عودتك.",
         ACTIVITY_CATEGORY_REQUIRED: "اختر تصنيف النشاط.",
         INVALID_DURATION: "تحقق من وقت البداية والنهاية.",
+        FORBIDDEN: "راجع المشرف هذه الساعات قبل حفظ تعديلك. حدّث الصفحة لترى حالتها.",
         SUPERVISION_DETAILS_REQUIRED: "أكمل بيانات جلسة الإشراف.",
       };
       setError(messages[data.error] || "تعذر حفظ النشاط، تحقق من البيانات.");
@@ -320,10 +334,26 @@ export default function TraineeFieldworkDashboard({
       r.json(),
     );
     setActivities(refreshed.activities || []);
-    setOpen(false);
-    setEditingId(null);
+    setOpenRaw(false);
     setSaving(false);
-    setForm({ ...form, startTime: "", endTime: "", description: "" });
+    setForm(editingId ? emptyForm() : { ...form, startTime: "", endTime: "", description: "" });
+    setEditingId(null);
+  };
+  const deleteActivity = async (a: FieldworkActivity) => {
+    if (!window.confirm(`حذف ساعات ${a.date} ومدتها ${a.duration} ساعة؟ لا يمكن التراجع عن الحذف.`)) return;
+    setSaving(true);
+    setListError("");
+    const r = await fetch("/api/trainee/activities", {
+      method: "DELETE",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ id: a.id }),
+    }).catch(() => null);
+    const data = await r?.json().catch(() => ({}));
+    if (r?.ok) setActivities((rows) => rows.filter((row) => row.id !== a.id));
+    else setListError(data?.error === "MONTH_LOCKED" ? "هذا الشهر مغلق بعد اعتماد المشرف وإقرارك."
+      : data?.error === "FORBIDDEN" ? "راجع المشرف هذه الساعات فلم يعد حذفها متاحًا. حدّث الصفحة لترى حالتها."
+      : "تعذر حذف الساعات، حاول مرة أخرى.");
+    setSaving(false);
   };
   const submitExisting = async (id: string) => {
     setSaving(true);
@@ -807,6 +837,7 @@ export default function TraineeFieldworkDashboard({
                     </option>
                   ))}
                 </select>
+                <ClockToggle clock={clock} onChange={setClock} />
                 <a className="action-btn" href="/api/trainee/export">
                   تصدير مسودة Excel
                 </a>
@@ -819,6 +850,7 @@ export default function TraineeFieldworkDashboard({
                   </a>
                 )}
               </div>
+              {listError && <p role="alert" style={{ color: "#b91c1c", fontSize: 13 }}>{listError}</p>}
               <div className="table-wrap">
                 <table>
                   <thead>
@@ -837,8 +869,8 @@ export default function TraineeFieldworkDashboard({
                       <tr key={a.id}>
                         <td>{a.date}</td>
                         <td>{labels[a.activityType]}</td>
-                        <td dir="ltr">
-                          {a.startTime}–{a.endTime}
+                        <td>
+                          {a.startTime ? <bdi>{formatClock(a.startTime, clock)} – {formatClock(a.endTime, clock)}</bdi> : "—"}
                         </td>
                         <td>{a.duration}</td>
                         <td>{a.description || "—"}</td>
@@ -857,12 +889,15 @@ export default function TraineeFieldworkDashboard({
                         </td>
                         <td>
                           <div className="row-actions">
-                            {["draft", "revision_requested"].includes(
-                              a.status,
-                            ) && (
-                              <button onClick={() => editActivity(a)}>
-                                تعديل
-                              </button>
+                            {canChangeOwnEntry(a) && !(monthlyApproval?.locked && monthlyApproval.month === a.month) && (
+                              <>
+                                <button onClick={() => editActivity(a)}>
+                                  تعديل
+                                </button>
+                                <button onClick={() => deleteActivity(a)} disabled={saving} style={{ color: "#b91c1c", background: "#fef2f2" }}>
+                                  حذف
+                                </button>
+                              </>
                             )}
                             {a.status === "draft" && (
                               <button
@@ -1032,7 +1067,7 @@ export default function TraineeFieldworkDashboard({
         >
           <div className="modal">
             <h2>
-              {editingId ? "تعديل النشاط وإعادة إرساله" : "إضافة نشاط ميداني"}
+              {editingId ? "تعديل النشاط" : "إضافة نشاط ميداني"}
             </h2>
             <div className="fields">
               <div className="field">
@@ -1067,26 +1102,12 @@ export default function TraineeFieldworkDashboard({
                   {form.activityType === "supervision_indirect" && "نشاط إشرافي موثق مرتبط بتطوير الكفاءة؛ تحقق من تصنيفه مع المشرف."}
                 </div>
               </div>
-              <div className="field">
-                <label>وقت البداية</label>
-                <input
-                  type="time"
-                  value={form.startTime}
-                  onChange={(e) =>
-                    setForm({ ...form, startTime: e.target.value })
-                  }
-                />
+              <div className="field full" style={{ display: "flex", alignItems: "center", gap: 10 }}>
+                <label style={{ margin: 0 }}>نظام الوقت</label>
+                <ClockToggle clock={clock} onChange={setClock} />
               </div>
-              <div className="field">
-                <label>وقت النهاية</label>
-                <input
-                  type="time"
-                  value={form.endTime}
-                  onChange={(e) =>
-                    setForm({ ...form, endTime: e.target.value })
-                  }
-                />
-              </div>
+              <TimeField label="وقت البداية" clock={clock} value={form.startTime} onChange={(startTime) => setForm({ ...form, startTime })} />
+              <TimeField label="وقت النهاية" clock={clock} value={form.endTime} onChange={(endTime) => setForm({ ...form, endTime })} />
               {!isSupervision && (
                 <>
                   <div className="field">
@@ -1188,6 +1209,7 @@ export default function TraineeFieldworkDashboard({
               </div>
               <div className="duration full">
                 المدة المحسوبة: {duration.toFixed(2)} ساعة
+                {form.startTime && form.endTime && form.endTime <= form.startTime && <div role="alert" style={{ color: "#b91c1c", fontSize: 12, marginTop: 4 }}>وقت النهاية يجب أن يكون بعد وقت البداية{clock === "12" ? "، تأكد من اختيار صباحًا أو مساءً" : ""}.</div>}
               </div>
             </div>
             {error && <p style={{ color: "#dc2626" }}>{error}</p>}
@@ -1197,9 +1219,9 @@ export default function TraineeFieldworkDashboard({
                 disabled={saving}
                 onClick={() => submit(false)}
               >
-                {editingId ? "حفظ وإعادة الإرسال" : "إرسال للمشرف"}
+                {editingStatus === "submitted" ? "حفظ التعديل" : editingStatus === "revision_requested" ? "حفظ وإعادة الإرسال" : "إرسال للمشرف"}
               </button>
-              {!editingId && (
+              {(!editingId || editingDraft) && (
                 <button
                   className="secondary"
                   disabled={saving}
@@ -1210,10 +1232,7 @@ export default function TraineeFieldworkDashboard({
               )}
               <button
                 className="secondary"
-                onClick={() => {
-                  setOpen(false);
-                  setEditingId(null);
-                }}
+                onClick={() => setOpen(false)}
               >
                 إلغاء
               </button>

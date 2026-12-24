@@ -17,7 +17,7 @@ export async function GET() {
 export async function PATCH(req: NextRequest) {
   const supervisor = await getAuthenticatedSupervisor();
   if (!supervisor) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  const { id, action, note } = await req.json();
+  const { id, action, note, updatedAt } = await req.json();
   const statuses: Record<string, string> = { approve: 'approved', revision: 'revision_requested', reject: 'rejected' };
   if (!id || !statuses[action]) return NextResponse.json({ error: 'INVALID_ACTION' }, { status: 400 });
   const ref = adminDb.collection('fieldworkActivities').doc(id);
@@ -26,6 +26,8 @@ export async function PATCH(req: NextRequest) {
   const result = await adminDb.runTransaction(async tx => {
     const activity = (await tx.get(ref)).data();
     if (!activity || activity.supervisorId !== supervisor.id || activity.status !== 'submitted') return { status: 403, error: 'FORBIDDEN' };
+    // The trainee may correct submitted hours; the supervisor only decides on what they saw.
+    if (updatedAt && activity.updatedAt && updatedAt !== activity.updatedAt) return { status: 409, error: 'ENTRY_CHANGED' };
     const approval = await tx.get(adminDb.collection('monthlyApprovals').doc(`${activity.traineeId}_${activity.month}`));
     if (approval.data()?.locked) return { status: 409, error: MONTH_LOCKED_MESSAGE };
     tx.update(ref, {

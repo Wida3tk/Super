@@ -15,7 +15,7 @@ vi.mock("@/lib/firebase/admin", () => ({ adminDb: {
 } }));
 import { PATCH } from "./route";
 
-const review = () => PATCH(new NextRequest("https://test/api/supervisor/fieldwork", { method: "PATCH", body: JSON.stringify({ id: "a", action: "approve" }) }));
+const review = (extra = {}) => PATCH(new NextRequest("https://test/api/supervisor/fieldwork", { method: "PATCH", body: JSON.stringify({ id: "a", action: "approve", ...extra }) }));
 beforeEach(() => { state.row = { supervisorId: "s", traineeId: "t", month: "2026-09", status: "submitted" }; state.locked = false; state.updates = []; state.sync.mockClear(); });
 
 it("approves hours in an open month and refreshes the totals", async () => {
@@ -34,4 +34,12 @@ it("changes nothing in a locked month and says why", async () => {
 it("refuses another supervisor's hours", async () => {
   state.row.supervisorId = "other";
   expect((await review()).status).toBe(403);
+});
+it("refuses hours the trainee changed after the supervisor's page loaded", async () => {
+  state.row.updatedAt = "v2";
+  const response = await review({ updatedAt: "v1" });
+  expect(response.status).toBe(409);
+  expect((await response.json()).error).toBe("ENTRY_CHANGED");
+  expect(state.updates).toEqual([]);
+  expect((await review({ updatedAt: "v2" })).status).toBe(200);
 });

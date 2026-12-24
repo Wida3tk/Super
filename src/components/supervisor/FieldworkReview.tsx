@@ -15,10 +15,10 @@ export default function FieldworkReview({ initialActivities, trainees, onReviewe
 
   const review=async(id:string,action:ReviewAction,reviewerNote='')=>{
     setBusy(id); setError('');
-    const res=await fetch('/api/supervisor/fieldwork',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action,note:reviewerNote})});
+    const res=await fetch('/api/supervisor/fieldwork',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,action,note:reviewerNote,updatedAt:items.find(x=>x.id===id)?.updatedAt})});
     const data=await res.json().catch(()=>({}));
     if(res.ok){setItems(v=>v.filter(x=>x.id!==id));setPending(null);setNote('');onReviewed?.(id);}
-    else setError(data.error||'تعذر حفظ المراجعة');
+    else setError(['ENTRY_CHANGED','FORBIDDEN'].includes(data.error)?'عدّل المتدرب هذه الساعات أو حذفها بعد فتح الصفحة. حدّث الصفحة ثم راجعها من جديد.':data.error||'تعذر حفظ المراجعة');
     setBusy('');
   };
   const requestNote=(id:string,action:ReviewAction)=>{setPending({id,action});setNote('');setError('');};
