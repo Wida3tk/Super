@@ -125,7 +125,7 @@ export default function EditSupervisorPanel({ supervisors, focus, onClose }: Pro
       setPreviewError(false);
       setForm((current) => ({
         ...current,
-        photo: `${result.photo}&v=${Date.now()}`,
+        photo: result.photo,
       }));
       setMsg("تم رفع الصورة وحفظها بنجاح");
       setIsError(false);

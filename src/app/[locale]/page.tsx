@@ -1,7 +1,6 @@
 import { awayOn } from "@/lib/supervisor/leave";
 import { unstable_cache } from "next/cache";
 import Link from "next/link";
-import { normalizeProviderPhotoUrl } from "@/lib/providerPhoto";
 import { getProviderProfile, providerProfiles } from "@/data/providerProfiles";
 import { isPublicProvider } from "@/lib/admin/accountType";
 
@@ -60,37 +59,18 @@ export default async function HomePage({ params }: HomePageProps) {
   let known: { profileIds: string[]; names: string[] } = { profileIds: [], names: [] };
 
   try {
-    const { adminStorage } = await import("@/lib/firebase/admin");
     const cached = await publicDirectory();
     Object.assign(availableDatesByProvider, cached.availableDatesByProvider);
     known = cached.known || known;
     supervisors = cached.supervisors;
-    supervisors = await Promise.all(
-      supervisors.map(async (provider: any) => {
-        if (!provider.photoPath)
-          return {
-            ...provider,
-            photo: provider.photo
-              ? `/api/provider-photo?id=${encodeURIComponent(provider.id)}`
-              : "",
-          };
-        try {
-          const [signedPhoto] = await adminStorage
-            .bucket()
-            .file(provider.photoPath)
-            .getSignedUrl({
-              action: "read",
-              expires: Date.now() + 60 * 60 * 1000,
-            });
-          return { ...provider, photo: signedPhoto };
-        } catch {
-          return {
-            ...provider,
-            photo: normalizeProviderPhotoUrl(provider.photo),
-          };
-        }
-      }),
-    );
+    supervisors = supervisors.map((provider: any) => ({
+      ...provider,
+      photo: !provider.photo && !provider.photoPath
+        ? ""
+        : String(provider.photo || "").startsWith("/api/provider-photo?")
+          ? provider.photo
+          : `/api/provider-photo?id=${encodeURIComponent(provider.id)}`,
+    }));
   } catch {
     supervisors = [];
   }

@@ -1,5 +1,6 @@
 import "server-only";
 
+import { Readable } from "node:stream";
 import { google, drive_v3 } from "googleapis";
 
 export const SUPERVISION_DRIVE_ROOT_FOLDER_ID =
@@ -250,7 +251,6 @@ const AGREEMENTS_FOLDER = "اتفاقيات الإشراف";
 
 /** Saves a signed quote or agreement PDF in «اتفاقيات الإشراف» under the supervision Drive root. */
 export async function saveAgreementPdf(params: { fileName: string; pdf: Uint8Array; offerId: string; kind: "quote" | "agreement" }) {
-  const { Readable } = await import("node:stream");
   const drive = getDriveClient();
   const folder = await findOrCreateFolder(drive, SUPERVISION_DRIVE_ROOT_FOLDER_ID, AGREEMENTS_FOLDER, { sulukeraType: "agreements" });
   const created = await drive.files.create({
@@ -270,7 +270,6 @@ export async function saveAgreementPdf(params: { fileName: string; pdf: Uint8Arr
 
 /** Saves a PDF into a named folder under the supervision root (e.g. «المخالصات المالية»). */
 export async function saveSupervisionPdf(params: { folder: string; fileName: string; pdf: Uint8Array; appProperties: Record<string, string> }) {
-  const { Readable } = await import("node:stream");
   const drive = getDriveClient();
   const folder = await findOrCreateFolder(drive, SUPERVISION_DRIVE_ROOT_FOLDER_ID, params.folder, { sulukeraType: params.appProperties.sulukeraType || "documents" });
   const created = await drive.files.create({
@@ -281,4 +280,33 @@ export async function saveSupervisionPdf(params: { folder: string; fileName: str
   });
   if (!created.data.id) throw new Error("DRIVE_UPLOAD_FAILED");
   return { id: created.data.id, link: created.data.webViewLink || "" };
+}
+
+const PLATFORM_FILES_FOLDER = "ملفات المنصة";
+
+/** Stores a private platform file (see fileStore.ts) and returns its Drive id. */
+export async function savePlatformFile(params: { name: string; bytes: Uint8Array; contentType: string }) {
+  const drive = getDriveClient();
+  const folder = await findOrCreateFolder(drive, SUPERVISION_DRIVE_ROOT_FOLDER_ID, PLATFORM_FILES_FOLDER, { sulukeraType: "platformFiles" });
+  const created = await drive.files.create({
+    supportsAllDrives: true,
+    fields: "id",
+    requestBody: { name: params.name.replace(/[\\/:*?"<>|]/g, "-"), parents: [folder], mimeType: params.contentType, appProperties: { sulukeraType: "platformFile" } },
+    media: { mimeType: params.contentType, body: Readable.from(Buffer.from(params.bytes)) },
+  });
+  if (!created.data.id) throw new Error("DRIVE_UPLOAD_FAILED");
+  return created.data.id;
+}
+
+export async function readDriveFile(fileId: string) {
+  const result = await getDriveClient().files.get({ fileId, alt: "media", supportsAllDrives: true }, { responseType: "arraybuffer" });
+  return new Uint8Array(result.data as unknown as ArrayBuffer);
+}
+
+export async function deleteDriveFile(fileId: string) {
+  try {
+    await getDriveClient().files.delete({ fileId, supportsAllDrives: true });
+  } catch (error) {
+    if (Number((error as { code?: number }).code) !== 404) throw error;
+  }
 }
