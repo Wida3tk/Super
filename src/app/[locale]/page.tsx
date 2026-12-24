@@ -1,3 +1,4 @@
+import { awayOn } from "@/lib/supervisor/leave";
 import { unstable_cache } from "next/cache";
 import Link from "next/link";
 import { normalizeProviderPhotoUrl } from "@/lib/providerPhoto";
@@ -22,9 +23,10 @@ const publicDirectory = unstable_cache(
       adminDb.collection("supervisors").select("name", "publicProfileId").get(),
     ]);
     const availableDatesByProvider: Record<string, string[]> = {};
+    const leaves = new Map(supervisorsSnap.docs.map((doc) => [doc.id, doc.data().leave]));
     availabilitySnap.docs.forEach((doc) => {
       const slot = doc.data();
-      if (slot.isBooked || !slot.supervisorId || !slot.date) return;
+      if (slot.isBooked || !slot.supervisorId || !slot.date || awayOn(leaves.get(slot.supervisorId), slot.date)) return;
       const dates = availableDatesByProvider[slot.supervisorId] || [];
       if (!dates.includes(slot.date)) dates.push(slot.date);
       availableDatesByProvider[slot.supervisorId] = dates;

@@ -1,0 +1,16 @@
+.lv textarea{font:inherit;border:1px solid #cbd5e1;border-radius:9px;padding:9px 10px;width:100%;min-height:76px;box-sizing:border-box;resize:vertical}
+.lv .mt-form .lv-wide{grid-column:1/-1}
+.lv-hint{margin:0;color:#55627a;font-size:13px;line-height:1.8}
+.lv-warn{margin:0;padding:9px 12px;border-radius:10px;background:#fff8eb;color:#92400e;font-size:13px;line-height:1.8}
+.lv-line{margin:0;font-size:14px;line-height:1.8;overflow-wrap:anywhere}
+.lv-line b{font-weight:700}
+.lv .mt-list li{align-items:flex-start}
+.lv .mt-list .mt-admin-main{gap:6px}
+.lv-decide{display:grid;gap:10px;border-top:1px dashed #e3e8f2;padding-top:10px;margin-top:4px}
+.lv-decide label{display:grid;gap:5px;font-size:13px}
+.lv .mt-state{white-space:nowrap}
+.lv .mt-state.is-pending{background:#fff4e0;color:#92400e}
+.lv .mt-state.is-approved{background:#ecfdf5;color:#047857}
+.lv .mt-state.is-rejected{background:#fef3f2;color:#b42318}
+.lv button:focus-visible,.lv input:focus-visible,.lv textarea:focus-visible{outline:2px solid #0d40fc;outline-offset:2px}
+@media(max-width:560px){.lv button{min-height:44px}.lv input,.lv textarea{font-size:16px}}

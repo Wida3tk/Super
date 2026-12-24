@@ -7,6 +7,7 @@ import UiIcon from "@/components/ui/UiIcon";
 import SupervisionPolicies from "@/components/policies/SupervisionPolicies";
 import AvailabilityManager from "@/components/supervisor/AvailabilityManager";
 import SupervisorCalendar from "@/components/calendar/SupervisorCalendar";
+import SupervisorLeave from "@/components/leave/SupervisorLeave";
 import SupervisorMeetings from "@/components/meetings/SupervisorMeetings";
 import SupervisionScheduler from "@/components/supervisionBooking/SupervisionScheduler";
 import BookingsManager from "@/components/supervisor/BookingsManager";
@@ -27,7 +28,7 @@ import "@/styles/supervisor.css";
 import { CERTIFICATES_ON_HOLD } from "@/lib/meetings/model";
 
 type Cycle = ReturnType<typeof buildMonthCycle>;
-type Section = "today" | "calendar" | "trainees" | "competency" | "messages" | "scheduling" | "bookings" | "meetings" | "policies";
+type Section = "today" | "calendar" | "trainees" | "competency" | "messages" | "scheduling" | "bookings" | "meetings" | "leave" | "policies";
 type FileTab = "summary" | "sessions" | "review" | "chat" | "plan" | "records" | "files";
 
 const MONTH_NAMES = ["يناير", "فبراير", "مارس", "أبريل", "مايو", "يونيو", "يوليو", "أغسطس", "سبتمبر", "أكتوبر", "نوفمبر", "ديسمبر"];
@@ -78,6 +79,7 @@ export default function SupervisorPortal(props: Props) {
     { key: "scheduling", label: "جلسات الإشراف", icon: "calendar" },
     { key: "bookings", label: "المقابلات والمواعيد", icon: "calendar" },
     ...(!isConsultant ? [{ key: "meetings" as Section, label: "اللقاءات الشهرية", icon: "users" }] : []),
+    { key: "leave", label: "الإجازات", icon: "clock" },
     ...(!isConsultant ? [{ key: "policies" as Section, label: "السياسات", icon: "book" }] : []),
   ];
   const validTrainee = trainees.some((t) => t.id === props.initialTraineeId) ? props.initialTraineeId! : null;
@@ -251,6 +253,13 @@ export default function SupervisorPortal(props: Props) {
           <div className="sp-stack">
             <PageHead title="اللقاءات الشهرية" hint={CERTIFICATES_ON_HOLD ? "لقاء المشرفين أول أربعاء من كل شهر. ادخل من هنا." : "لقاء المشرفين أول أربعاء من كل شهر. ادخل من هنا، وتجد شهادات حضورك أسفل الصفحة."} />
             <SupervisorMeetings />
+          </div>
+        )}
+
+        {section === "leave" && (
+          <div className="sp-stack">
+            <PageHead title="الإجازات" hint="قدّم طلب إجازتك قبل أسبوع على الأقل، وتابع قرار الإدارة." />
+            <SupervisorLeave onOpenCalendar={() => go("calendar")} />
           </div>
         )}
 

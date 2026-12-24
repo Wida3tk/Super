@@ -94,8 +94,12 @@ body:has(.sp-portal) { background: var(--sk-canvas); margin: 0; }
 .sp-tabs button.is-active { color: var(--sk-primary); border-bottom-color: var(--sk-primary); }
 .sp-panel { min-width: 0; }
 .sp-nav button { flex: none; }
-@media (max-width: 1480px) and (min-width: 761px) {
+/* The bar is 1280px at most, so every desktop width uses labels only: all sections fit without scrolling. */
+@media (min-width: 761px) {
   .sp-nav button { padding: 0 10px; gap: 6px; font-size: 13.5px; }
+  .sp-nav button > svg { display: none !important; } /* the icon sets display inline */
+}
+@media (max-width: 1480px) and (min-width: 761px) {
   .sp-user-name { display: none; }
 }
 

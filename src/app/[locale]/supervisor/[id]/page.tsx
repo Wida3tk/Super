@@ -1,3 +1,4 @@
+import { awayOn } from "@/lib/supervisor/leave";
 import { notFound, redirect } from "next/navigation";
 import BookingSection from "@/components/booking/BookingSection";
 import { INITIAL_INTERVIEW_BOOKING_OPEN } from "@/lib/onboarding/interviewBooking";
@@ -77,7 +78,7 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
       .where("date", ">=", today)
       .get();
 
-    const dates = slotsSnap.docs.map((d) => d.data().date as string);
+    const dates = slotsSnap.docs.map((d) => d.data().date as string).filter((date) => !awayOn(supervisor?.leave, date));
     availableDates = [...new Set(dates)].sort();
 
     try {

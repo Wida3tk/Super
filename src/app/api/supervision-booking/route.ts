@@ -1,5 +1,7 @@
 import { datesInRange } from "@/lib/scheduling/dateRange";
 import { NextRequest, NextResponse } from "next/server";
+import { awayOn, type SupervisorLeave } from "@/lib/supervisor/leave";
+import { leaveOpen, riyadhToday } from "@/lib/trainee/leave";
 import { adminDb } from "@/lib/firebase/admin";
 import { getAuthenticatedSupervisor, getAuthenticatedTrainee } from "@/lib/auth/serverAuth";
 import { sendSupervisionAppointmentEmail } from "@/lib/email/emailService";
@@ -67,6 +69,8 @@ async function traineeNotice(traineeId: string, title: string, message: string) 
   await adminDb.collection("notifications").add({ type: "info", title, message, traineeId, targetType: "trainee", read: false, createdAt: new Date().toISOString() });
 }
 
+const leaveOf = (sup: Record<string, unknown> | null | undefined) => sup?.leave as SupervisorLeave | undefined;
+
 /** Clashes with the supervisor's or the trainee's scheduled sessions, and the supervisor's open slots. */
 async function clash(supervisorId: string, traineeId: string | null, at: { date: string; time: string; duration: number }, ignoreSlot?: string) {
   const [supAppts, supSlots, trAppts] = await Promise.all([
@@ -116,7 +120,9 @@ export async function GET(req: NextRequest) {
     open: canBook,
     // Only the trainee's own sessions; slots carry no other trainee's details.
     appointments: visible(appts),
-    slots: futureOpen(open).map(({ id, date, time, duration }) => ({ id, date, time, duration })),
+    // The approved leave dates explain why those days have no slots.
+    leave: leaveOpen(leaveOf(sup), riyadhToday()) ? { from: leaveOf(sup)!.from, until: leaveOf(sup)!.until } : null,
+    slots: futureOpen(open).filter((s) => !awayOn(leaveOf(sup), s.date)).map(({ id, date, time, duration }) => ({ id, date, time, duration })),
   });
 }
 
@@ -141,7 +147,10 @@ export async function POST(req: NextRequest) {
       if (!days || !validTime(from) || !validTime(to) || !validDuration(duration)) return fail("أكمل التواريخ والوقت والمدة.");
       if (!days.every((d) => withinBookingWindow(d))) return fail("التاريخ بعيد جدًا.");
       if (!validMeetLink(body.meetLink)) return fail("رابط الاجتماع غير صحيح (يبدأ بـ https).");
-      const wanted = days.flatMap((date) => slotTimes(from, to, duration).filter((t) => startsAfterNow(date, t)).map((time) => ({ date, time, duration })));
+      const leave = leaveOf(await supervisorDoc(who.id));
+      const working = days.filter((d) => !awayOn(leave, d));
+      if (!working.length) return fail("هذه الأيام ضمن إجازتك المعتمدة.", 409);
+      const wanted = working.flatMap((date) => slotTimes(from, to, duration).filter((t) => startsAfterNow(date, t)).map((time) => ({ date, time, duration })));
       if (!wanted.length) return fail("لا توجد مواعيد قادمة في هذا النطاق.");
       if (wanted.length > MAX_SLOTS_PER_REQUEST) return fail(`الحد ${MAX_SLOTS_PER_REQUEST} موعدًا في المرة.`);
       const [appts, mine] = await Promise.all([list<Appointment>(appointments(), "supervisorId", who.id), list<Slot>(slots(), "supervisorId", who.id)]);
@@ -170,6 +179,7 @@ export async function POST(req: NextRequest) {
       if (!validDate(date) || !validTime(time) || !validDuration(duration)) return fail("أكمل التاريخ والوقت والمدة.");
       if (!startsAfterNow(date, time) || !withinBookingWindow(date)) return fail("اختر وقتًا قادمًا.");
       if (!validMeetLink(body.meetLink)) return fail("رابط الاجتماع غير صحيح (يبدأ بـ https).");
+      if (awayOn(leaveOf(await supervisorDoc(who.id)), date)) return fail("هذا اليوم ضمن إجازتك المعتمدة.", 409);
       const tSnap = await adminDb.collection("trainees").doc(clean(body.traineeId, 100)).get();
       const t = tSnap.data();
       if (!t || t.currentSupervisorId !== who.id || t.status !== "active") return fail("اختر متدربًا من متدربيك النشطين.");
@@ -224,6 +234,7 @@ export async function POST(req: NextRequest) {
       const sup = supSnap.data();
       if (!s || s.status !== "open" || s.supervisorId !== who.supervisorId) return "TAKEN";
       if (!sup || sup.isActive === false || sup.supervisionBookingOpen !== true) return "CLOSED";
+      if (awayOn(leaveOf(sup), s.date)) return "AWAY";
       if (!startsAfterNow(s.date, s.time)) return "PAST";
       const appt: Omit<Appointment, "id"> = {
         supervisorId: who.supervisorId, supervisorName: String(sup.name || ""), traineeId: who.id, traineeName: who.name,
@@ -236,6 +247,7 @@ export async function POST(req: NextRequest) {
     });
     if (result === "TAKEN") return fail("سبقك أحد لهذا الموعد. اختر موعدًا آخر.", 409);
     if (result === "CLOSED") return fail("الحجز مغلق حاليًا لدى مشرفك.", 409);
+    if (result === "AWAY") return fail("مشرفك في إجازة في هذا اليوم. اختر موعدًا آخر.", 409);
     if (result === "PAST") return fail("فات وقت هذا الموعد.", 409);
     await notify(result.supervisorEmail, `حجز جلسة إشراف | ${who.name}`, `أهلًا ${result.supervisorName}`,
       [`حجز ${who.name} جلسة إشراف معك ${when(result)}.`, ...(result.notes ? [`ملاحظة المتدرب: ${result.notes}`] : [])], SUPERVISOR_PATH, "عرض الجلسات");
