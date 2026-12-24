@@ -1,5 +1,4 @@
 "use client";
-import { SUPERVISOR_RECONCILIATION_OPEN } from "@/lib/supervision/editingPolicy";
 
 import { useState, useEffect } from "react";
 
@@ -31,7 +30,7 @@ interface Snapshot {
   groupPercentage: number;
   absenceCount: number;
   warningCount: number;
-  lockedAt?: string;
+  locked?: boolean;
 }
 
 export default function TraineeMonthlyView({ traineeId }: { traineeId: string; supervisorId: string }) {
@@ -64,7 +63,7 @@ export default function TraineeMonthlyView({ traineeId }: { traineeId: string; s
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ traineeId, month, workHours: val }),
       });
-      if (!res.ok) throw new Error('فشل');
+      if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error);
       // تحديث محلي
       setSnapshots(prev => prev.map(s =>
         s.month === month
@@ -72,8 +71,8 @@ export default function TraineeMonthlyView({ traineeId }: { traineeId: string; s
           : s
       ));
       setEditingMonth(null);
-    } catch {
-      alert('حدث خطأ في الحفظ');
+    } catch (error) {
+      alert((error instanceof Error && error.message) || 'حدث خطأ في الحفظ');
     } finally {
       setSavingMonth(null);
     }
@@ -101,7 +100,7 @@ export default function TraineeMonthlyView({ traineeId }: { traineeId: string; s
         <tbody>
           {snapshots.map(snap => {
             const isCurrentMonth = snap.month === currentMonth;
-            const isLocked = !SUPERVISOR_RECONCILIATION_OPEN && !!snap.lockedAt;
+            const isLocked = !!snap.locked;
             const isEditing = editingMonth === snap.month;
             const pct = snap.requiredHours > 0 ? Math.min(Math.round((snap.totalHours / snap.requiredHours) * 100), 100) : 0;
             const metTarget = snap.totalHours >= snap.requiredHours && snap.requiredHours > 0;
