@@ -83,6 +83,15 @@ export async function GET(request: NextRequest) {
       console.error('Leave reminders failed:', e);
     }
 
+    // Supervisors coming back from leave tomorrow.
+    let supervisorLeaveRemindersSent = 0;
+    try {
+      const { runSupervisorLeaveReminders } = await import('@/lib/supervisor/leaveServer');
+      supervisorLeaveRemindersSent = (await runSupervisorLeaveReminders()).sent;
+    } catch (e) {
+      console.error('Supervisor leave reminders failed:', e);
+    }
+
     // Monthly supervisor meetings held tomorrow (and the default schedule kept filled).
     let meetingRemindersSent = 0;
     try {
@@ -101,7 +110,7 @@ export async function GET(request: NextRequest) {
       console.error('Competency cleanup failed:', e);
     }
 
-    return NextResponse.json({ success: true, remindersSent: sent, loggingRemindersSent, agreementRemindersSent, leaveRemindersSent, meetingRemindersSent, competencyVideosRemoved, intakeFollowUps });
+    return NextResponse.json({ success: true, remindersSent: sent, loggingRemindersSent, agreementRemindersSent, leaveRemindersSent, supervisorLeaveRemindersSent, meetingRemindersSent, competencyVideosRemoved, intakeFollowUps });
   } catch (error) {
     console.error('Reminder cron failed:', error);
     return NextResponse.json({ error: 'REMINDER_JOB_FAILED' }, { status: 500 });

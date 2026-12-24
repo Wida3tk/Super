@@ -1,5 +1,6 @@
 "use client";
 
+import { leavePeriod } from "@/lib/supervisor/leave";
 import "@/styles/supervision-booking.css";
 import { useState } from "react";
 import { arabicDate, durationLabel, timeLabel, type Appointment } from "@/lib/supervisionBooking/model";
@@ -7,7 +8,7 @@ import AppointmentList from "./AppointmentList";
 import { useSupervisionBooking } from "./useSupervisionBooking";
 
 type OpenSlot = { id: string; date: string; time: string; duration: number };
-type Data = { supervisorName: string; open: boolean; appointments: Appointment[]; slots: OpenSlot[] };
+type Data = { supervisorName: string; open: boolean; appointments: Appointment[]; slots: OpenSlot[]; leave?: { from: string; until: string } | null };
 
 /** Trainee side: their sessions, and booking an open slot when the supervisor allows it. */
 export default function SupervisionBookingPanel() {
@@ -46,6 +47,7 @@ export default function SupervisionBookingPanel() {
 
       <section className="sb-card">
         <h3>احجز جلسة إشراف</h3>
+        {data.leave && <p className="sb-hint">{data.supervisorName} في إجازة {leavePeriod(data.leave.from, data.leave.until)}، ولا حجز في هذه الأيام.</p>}
         {!data.open ? (
           <div className="sb-empty">
             {data.supervisorName ? `الحجز المباشر غير مفعّل لدى ${data.supervisorName}؛ يجدول الجلسات معك مباشرة.` : "يتاح الحجز بعد تعيين مشرف لك."}

@@ -1,3 +1,4 @@
+import { awayOn } from "@/lib/supervisor/leave";
 import { redirect } from "next/navigation";
 import CandidatePortal from "@/components/competency/CandidatePortal";
 import { getSessionUser } from "@/lib/auth/serverAuth";
@@ -27,7 +28,7 @@ export default async function CompetencyCandidatePage({ params }: { params: Prom
   if (a.stage === "interview" && a.evaluatorId) {
     const snap = await adminDb.collection("competencySlots").where("supervisorId", "==", a.evaluatorId).get();
     slots = snap.docs.map((d) => ({ id: d.id, at: String(d.data().at), bookedBy: d.data().bookedBy }))
-      .filter((s) => !s.bookedBy && hoursUntil(s.at) >= 2).map(({ id, at }) => ({ id, at })).sort((x, y) => x.at.localeCompare(y.at)).slice(0, 40);
+      .filter((s) => !s.bookedBy && !awayOn(evaluator?.leave, s.at.slice(0, 10)) && hoursUntil(s.at) >= 2).map(({ id, at }) => ({ id, at })).sort((x, y) => x.at.localeCompare(y.at)).slice(0, 40);
   }
   const { history: _h, ...safe } = a as typeof a & { history?: unknown };
   void _h;

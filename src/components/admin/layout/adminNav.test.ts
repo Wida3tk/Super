@@ -21,6 +21,7 @@ describe("admin navigation", () => {
       "/ar/admin/supervisors": "supervisors",
       "/ar/admin/supervisors/SUP-1": "supervisors",
       "/ar/admin/bookings": "supervisors",
+      "/ar/admin/supervisor-leave": "supervisors",
       "/ar/admin/productivity": "supervisors",
       "/ar/admin/import-supervisor": "supervisors",
       "/ar/admin/months": "months",

@@ -49,10 +49,12 @@ const todayData = unstable_cache(
         .select("traineeId", "supervisorId", "date", "month", "duration", "format", "status", "sessionId", "priorCreditId", "activityType", "traineeAcknowledgment").get(),
       adminDb.collection("sessions").where("month", "in", [currentMonth, previousMonth]).select("supervisorId", "type", "duration", "month", "traineeIds").get(),
       adminDb.collection("conversations").where("unread.admin", ">", 0).count().get(),
+      adminDb.collection("supervisorLeaveRequests").where("status", "==", "pending").count().get(),
     ]);
     return snaps.map((snap) => toPlain(snap));
   },
-  ["admin-today"],
+  // Renamed when a query is added: an older cached list would be one entry short.
+  ["admin-today-2"],
   { revalidate: 60 },
 );
 
@@ -92,7 +94,7 @@ export default async function AdminTodayPage({ params, searchParams }: Props) {
     pendingRequestsSnap = countOf(raw[6]), openIncidentsSnap = countOf(raw[7]), cycleActivitiesSnap = docsOf(raw[8]),
     cycleSessionsSnap = raw[9] ? docsOf(raw[9]) : null, cycleApprovalsSnap = docsOf(raw[10]), pendingReviewSnap = docsOf(raw[11]),
     disputedSessionsSnap = docsOf(raw[12]), rosterRowsSnap = docsOf(raw[13]), rosterSessionsSnap = docsOf(raw[14]),
-    unreadMessagesSnap = countOf(raw[15]);
+    unreadMessagesSnap = countOf(raw[15]), leaveRequestsSnap = countOf(raw[16]);
 
   const allTrainees = traineesSnap.docs.map((d) => ({ id: d.id, ...d.data() })) as any[];
   const trainees = (await withContractDates(traineesSnap.docs.filter((d) => !d.data().isDemo).map((d) => ({
@@ -198,6 +200,7 @@ export default async function AdminTodayPage({ params, searchParams }: Props) {
     { label: "طلبات تسجيل جديدة", hint: "سجّلوا من الموقع وتنتظر بدء المقابلة", count: newRegistrations.length, href: `${base}/onboarding`, tone: "info", icon: "inbox" },
     { label: "جاهزون للإسناد", hint: "أكملوا مرحلة التعاقد", count: readyToAssign.length, href: `${base}/onboarding`, tone: "info", icon: "target" },
     { label: "طلبات متدربين بانتظار القرار", hint: "تأجيل، نقل، مستندات وغيرها", count: pendingRequestsSnap.data().count, href: `${base}/trainee-requests`, tone: "warning", icon: "file" },
+    { label: "طلبات إجازة مشرفين", hint: "بانتظار الاعتماد أو الرفض", count: leaveRequestsSnap.data().count, href: `${base}/supervisor-leave`, tone: "warning", icon: "calendar" },
     { label: "متدربون في خطر", hint: "3 غيابات أو أكثر هذا الشهر", count: atRisk.length, href: `${base}/trainees`, tone: "danger", icon: "alert" },
     { label: "سجلات بانتظار مراجعة المشرفين", hint: staleReviews ? `${staleReviews} مشرف لديه سجلات أقدم من 7 أيام` : "ساعات أرسلها المتدربون ولم تُراجع", count: pendingReviews, href: "#backlog", tone: staleReviews ? "danger" : "warning", icon: "clock" },
     { label: "تجاوز نسبة الإشراف الجماعي", hint: "سجلات هذا الشهر فوق الحد المسموح", count: over25.length, href: `${base}/months`, tone: "warning", icon: "users" },

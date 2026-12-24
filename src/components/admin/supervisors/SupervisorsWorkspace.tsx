@@ -1,5 +1,7 @@
 "use client";
 
+import { awayOn, type SupervisorLeave } from "@/lib/supervisor/leave";
+import { arabicDay, riyadhToday } from "@/lib/trainee/leave";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
@@ -232,6 +234,7 @@ export default function SupervisorsWorkspace({ locale, people, roster, months, f
                 </span>
                 <span className="sv-card-flags">
                   {flags.map((k) => <em key={k} className={`sk-chip ${STANDINGS[k].tone}`}>{STANDINGS[k].label} {card!.counts[k]}</em>)}
+                  {awayOn(person.leave as SupervisorLeave | undefined, riyadhToday()) && <em className="sk-chip info">في إجازة، يعود {arabicDay((person.leave as SupervisorLeave).until)}</em>}
                   {disputes > 0 && <em className="sk-chip danger">اعتراض {disputes}</em>}
                   {person.isActive !== false && !evaluatorOnly && !person.isProtectedAdmin && person.accountStatus !== "active" && <em className="sk-chip warning">{person.accountStatus === "invited" ? "مدعو ولم يفعّل" : "لم تُرسل له دعوة"}</em>}
                   {!flags.length && !disputes && (card?.active ? <span className="sv-ok">كل المتدربين على المسار</span> : <span className="sv-dim">لا متدربين حاليًا</span>)}

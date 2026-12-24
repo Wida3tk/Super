@@ -20,6 +20,10 @@ export async function GET(request: NextRequest) {
       .orderBy('time', 'asc')
       .get();
 
+    const { awayOn } = await import('@/lib/supervisor/leave');
+    const supervisor = await adminDb.collection('supervisors').doc(supervisorId).get();
+    if (awayOn(supervisor.data()?.leave, date)) return NextResponse.json({ slots: [] });
+
     const slots = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
 
     return NextResponse.json({ slots });

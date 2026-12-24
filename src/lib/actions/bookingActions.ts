@@ -1,5 +1,6 @@
 "use server";
 
+import { awayOn } from "@/lib/supervisor/leave";
 import { randomBytes } from "crypto";
 import { interviewAllowance, interviewsUsed } from "@/lib/onboarding/interviews";
 import { INITIAL_INTERVIEW_BOOKING_OPEN } from "@/lib/onboarding/interviewBooking";
@@ -181,6 +182,7 @@ export async function createBooking(
         throw new Error("NO_SEATS_AVAILABLE");
       if (
         slot.isBooked ||
+        awayOn(supervisorData.leave, payload.date) ||
         slot.supervisorId !== payload.supervisorId ||
         slot.date !== payload.date ||
         slot.time !== payload.time

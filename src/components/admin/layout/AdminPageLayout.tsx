@@ -5,11 +5,12 @@ import AdminFrame, { type AdminBadges } from "./AdminSidebar";
 async function loadBadges(): Promise<AdminBadges> {
   try {
     const { adminDb } = await import("@/lib/firebase/admin");
-    const [pending, unread] = await Promise.all([
+    const [pending, unread, leaves] = await Promise.all([
       adminDb.collection("traineeRequests").where("status", "==", "pending").count().get(),
       adminDb.collection("conversations").where("unread.admin", ">", 0).count().get(),
+      adminDb.collection("supervisorLeaveRequests").where("status", "==", "pending").count().get(),
     ]);
-    return { trainees: pending.data().count, messages: unread.data().count };
+    return { trainees: pending.data().count, messages: unread.data().count, supervisors: leaves.data().count };
   } catch {
     return {};
   }

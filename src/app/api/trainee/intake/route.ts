@@ -1,3 +1,4 @@
+import { awayOn } from "@/lib/supervisor/leave";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { getAuthenticatedTrainee } from "@/lib/auth/serverAuth";
@@ -30,7 +31,7 @@ export async function GET() {
     return {
       id: d.id, name: String(d.data()?.name || ""), title: String(d.data()?.title || d.data()?.credential || ""),
       slots: slots.docs.map((s) => ({ id: s.id, date: String(s.data().date), time: String(s.data().time) }))
-        .filter((s) => new Date(`${s.date}T${s.time}:00+03:00`) > new Date())
+        .filter((s) => !awayOn(d.data()?.leave, s.date) && new Date(`${s.date}T${s.time}:00+03:00`) > new Date())
         .sort((a, b) => `${a.date}${a.time}`.localeCompare(`${b.date}${b.time}`)),
     };
   }));

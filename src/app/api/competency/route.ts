@@ -1,6 +1,7 @@
 export const runtime = "nodejs";
 export const maxDuration = 60;
 
+import { awayOn } from "@/lib/supervisor/leave";
 import { NextRequest, NextResponse } from "next/server";
 import { FieldPath } from "firebase-admin/firestore";
 import { adminDb } from "@/lib/firebase/admin";
@@ -122,6 +123,7 @@ export async function POST(req: NextRequest) {
       const current = (fresh.data() as Assessment).nextInterview;
       if (!slot || slot.supervisorId !== a.evaluatorId) return "NOT_FOUND";
       if (slot.bookedBy && slot.bookedBy !== a.id) return "TAKEN";
+      if (awayOn(evaluator?.leave, String(slot.at).slice(0, 10))) return "TAKEN";
       if (hoursUntil(String(slot.at)) < 2) return "TOO_SOON";
       if (current?.at && hoursUntil(current.at) < RESCHEDULE_HOURS) return "TOO_LATE_TO_MOVE";
       const previous = current?.slotId && current.slotId !== slotRef.id ? adminDb.collection("competencySlots").doc(current.slotId) : null;
