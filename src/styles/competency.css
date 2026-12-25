@@ -264,3 +264,18 @@
 .cw-check{display:flex;gap:10px;align-items:flex-start;font-size:13.5px;line-height:1.7;padding:6px 0;cursor:pointer}.cw-check input{margin-top:5px;width:17px;height:17px;flex:none;accent-color:#1f3fe0}
 .cw-phase{margin:14px 0 4px;font-size:14px;color:#0f1b33}
 .cw-area{width:100%;box-sizing:border-box;border:1px solid #d7deef;border-radius:10px;padding:9px 12px;font:inherit;font-size:13.5px;margin-bottom:6px}
+
+/* Floating chat with the assessor. */
+.cp-chat-fab { position: fixed; inset-inline-end: 20px; bottom: 20px; z-index: 60; display: inline-flex; align-items: center; gap: 8px; height: 52px; padding: 0 18px; border: 0; border-radius: 999px; background: var(--ca); color: #fff; font: inherit; font-size: 15px; font-weight: 700; cursor: pointer; box-shadow: 0 8px 24px rgba(0, 20, 66, .28); }
+.cp-chat-fab em { position: absolute; top: -6px; inset-inline-start: -6px; min-width: 22px; height: 22px; padding: 0 6px; border-radius: 999px; background: #ef4444; color: #fff; font-style: normal; font-size: 12px; line-height: 22px; text-align: center; border: 2px solid #fff; }
+.cp-chat-fab.is-open { background: var(--ca-deep); }
+.cp-chat-panel { position: fixed; inset-inline-end: 20px; bottom: 84px; z-index: 61; width: min(400px, calc(100vw - 40px)); height: min(600px, calc(100vh - 110px)); border-radius: 18px; overflow: hidden; background: #fff; border: 1px solid var(--ca-line); box-shadow: 0 16px 48px rgba(0, 20, 66, .25); display: flex; }
+.cp-chat-panel .chat-thread { flex: 1; min-width: 0; height: 100%; }
+.cp-chat-panel .chat-thread p { color: inherit; margin: 0; font-size: 14px; line-height: 1.7; }
+.cp-chat-close { position: absolute; top: 12px; inset-inline-end: 12px; z-index: 2; width: 36px; height: 36px; border: 0; border-radius: 10px; background: #f1f4f9; color: #3c4a63; font-size: 22px; line-height: 1; cursor: pointer; }
+@media (max-width: 640px) {
+  .cp-chat-fab { inset-inline-end: 16px; bottom: 16px; }
+  .cp-chat-panel { inset: 0; width: auto; height: auto; border-radius: 0; border: 0; }
+  .cp-chat-panel + .cp-chat-fab { display: none; }
+  .cp { padding-bottom: 80px; }
+}

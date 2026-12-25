@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import LogoutButton from "@/components/LogoutButton";
-import { ChatThread } from "@/components/messages/Chat";
+import { ChatThread, useUnreadMessages } from "@/components/messages/Chat";
 import {
   EMPLOYMENT_LABEL, MAX_INTERVIEWS, attemptsLabel, RESCHEDULE_HOURS, hoursUntil, MAX_VIDEO_MB, TRACK_LABEL, daysLeft, deadlineOf, interviewsUsed, isExpired, readiness,
   requiredDocuments, SHEET_TEMPLATES, DOCUMENT_TEMPLATES, skillList, type Assessment, type Employment,
@@ -174,15 +174,46 @@ export default function CandidatePortal({ locale, assessment: a, evaluatorName, 
             )}
           </>
         )}
-        {a.evaluatorId && !["withdrawn"].includes(a.stage) && (
-          <section className="cp-card" id="chat" aria-label="المحادثة مع المقيّم">
-            <h2>المحادثة مع المقيّم</h2>
-            <p>للاستفسارات وتنسيق المقابلة. يصل المقيّم بريد برسالتك.</p>
-            <div className="cp-chat"><ChatThread as="candidate" id={`ce__${a.id}`} title={evaluatorName || "المقيّم"} subtitle="مقيّمك" compact /></div>
-          </section>
-        )}
       </main>
+      {a.evaluatorId && a.stage !== "withdrawn" && <ChatFab id={a.id} name={evaluatorName} />}
     </div>
+  );
+}
+
+const OPEN_CHAT = "cp-open-chat";
+const openChat = () => window.dispatchEvent(new Event(OPEN_CHAT));
+
+/** Floating chat with the assessor: a button with the unread count, opening a panel (full screen on phones). */
+function ChatFab({ id, name }: { id: string; name: string }) {
+  const [open, setOpen] = useState(false);
+  const [unread, setUnread] = useUnreadMessages("candidate", !open);
+  useEffect(() => {
+    // Email links land on #chat or ?chat=1.
+    if (window.location.hash === "#chat" || new URLSearchParams(window.location.search).has("chat")) setOpen(true);
+    const show = () => setOpen(true);
+    window.addEventListener(OPEN_CHAT, show);
+    return () => window.removeEventListener(OPEN_CHAT, show);
+  }, []);
+  useEffect(() => {
+    if (!open) return;
+    const close = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
+    window.addEventListener("keydown", close);
+    return () => window.removeEventListener("keydown", close);
+  }, [open]);
+  return (
+    <>
+      {open && (
+        <div className="cp-chat-panel" id="chat" role="dialog" aria-label="المحادثة مع المقيّم">
+          <button type="button" className="cp-chat-close" onClick={() => setOpen(false)} aria-label="إغلاق المحادثة">×</button>
+          <ChatThread as="candidate" id={`ce__${id}`} title={name || "المقيّم"} subtitle="مقيّمك · يصله بريد برسالتك" onRead={() => setUnread(0)} />
+        </div>
+      )}
+      <button type="button" className={`cp-chat-fab${open ? " is-open" : ""}`} onClick={() => setOpen((v) => !v)} aria-expanded={open} aria-label={unread ? `المحادثة مع المقيّم، ${unread} غير مقروءة` : "المحادثة مع المقيّم"}>
+        <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path fill="currentColor" d="M4 4h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H8l-4 4V6a2 2 0 0 1 2-2Z" /></svg>
+        <span>راسل المقيّم</span>
+        {unread > 0 && !open && <em>{unread}</em>}
+      </button>
+    </>
   );
 }
 
@@ -221,9 +252,13 @@ function Booking({ a, slots, onDone, onError }: { a: Assessment; slots: { id: st
           <p>موعدك: <b>{dayName(booked.at)} الساعة {booked.at.slice(11)}</b> (بتوقيت السعودية).{booked.link && <> <a href={booked.link} target="_blank" rel="noreferrer">رابط الاجتماع</a></>}</p>
           {canMove && slots.length > 0 && <button type="button" className="cp-btn is-outline" onClick={() => setChanging(true)}>تغيير الموعد</button>}
           {!canMove && <p style={{ fontSize: 12.5 }}>لتغيير الموعد الآن تواصل مع المقيّم من المحادثة.</p>}
+          <button type="button" className="cp-btn is-outline" onClick={openChat}>راسل المقيّم</button>
         </>
       ) : slots.length === 0 ? (
-        <p>لا توجد مواعيد متاحة الآن. سيضيف المقيّم مواعيده أو يحدد الموعد معك، ويصلك بالبريد. يمكنك مراسلته من المحادثة أدناه.</p>
+        <>
+          <p>لا توجد مواعيد متاحة الآن. سيضيف المقيّم مواعيده أو يحدد الموعد معك، ويصلك بالبريد. يمكنك مراسلته من زر المحادثة.</p>
+          <button type="button" className="cp-btn is-outline" onClick={openChat}>راسل المقيّم</button>
+        </>
       ) : (
         <>
           <p>اختر موعدًا من مواعيد مقيّمك (بتوقيت السعودية). {booked ? "سيُلغى موعدك الحالي ويُتاح لغيرك." : ""}</p>
