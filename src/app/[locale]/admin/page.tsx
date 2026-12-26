@@ -47,7 +47,7 @@ const todayData = unstable_cache(
       // About three months of rows: last-logged dates, pace, and the two payroll months.
       adminDb.collection("fieldworkActivities").where("date", ">=", monthStart(currentMonth, 2))
         .select("traineeId", "supervisorId", "date", "month", "duration", "format", "status", "sessionId", "priorCreditId", "activityType", "traineeAcknowledgment").get(),
-      adminDb.collection("sessions").where("month", "in", [currentMonth, previousMonth]).select("supervisorId", "type", "duration", "month", "traineeIds").get(),
+      adminDb.collection("sessions").where("month", "in", [currentMonth, previousMonth]).select("supervisorId", "type", "duration", "month", "date", "traineeIds", "deleted").get(),
       adminDb.collection("conversations").where("unread.admin", ">", 0).count().get(),
       adminDb.collection("supervisorLeaveRequests").where("status", "==", "pending").count().get(),
     ]);

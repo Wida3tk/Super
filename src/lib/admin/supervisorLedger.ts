@@ -12,7 +12,8 @@
  *   duration are one session.
  * Rows for a trainee on a day the supervisor already logged a platform
  * session with them are skipped, and prior credit from another supervisor
- * never counts.
+ * never counts. Neither does a deleted session: queries that select fields must
+ * include `deleted`.
  */
 
 export type SessionPay = "payable" | "pending" | "disputed";
@@ -27,7 +28,7 @@ export function sessionPay(_session: unknown, linked: { traineeAcknowledgment?: 
 
 export interface LedgerMonth { payable: number; pending: number; disputed: number; total: number; sessions: number; individual: number; group: number }
 
-type Session = { id: string; supervisorId?: string; type?: string; duration?: number | null; month?: string; date?: string; traineeIds?: string[] };
+type Session = { id: string; supervisorId?: string; type?: string; duration?: number | null; month?: string; date?: string; traineeIds?: string[]; deleted?: boolean };
 type Row = {
   traineeId: string; supervisorId?: string; date?: string; month?: string; duration?: number | string; format?: string;
   status?: string; sessionId?: string; activityType?: string; priorCreditId?: string; traineeAcknowledgment?: { status?: string } | null;
@@ -50,7 +51,7 @@ export function ledgerEntries(sessions: Session[], rows: Row[]) {
   for (const row of rows) if (row.sessionId) linked.set(row.sessionId, [...(linked.get(row.sessionId) || []), row]);
   const covered = new Set<string>();
   for (const session of sessions) {
-    if (session.type !== "individual" && session.type !== "group") continue;
+    if (session.deleted || (session.type !== "individual" && session.type !== "group")) continue;
     const duration = Number(session.duration);
     if (!(duration > 0)) continue;
     const month = session.month || String(session.date || "").slice(0, 7);
