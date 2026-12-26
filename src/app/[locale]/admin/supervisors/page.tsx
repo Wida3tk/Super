@@ -40,7 +40,7 @@ export default async function SupervisorsPage({ params, searchParams }: Props) {
       adminDb.collection('bookings').where('date', '>=', today).get(),
       adminDb.collection('fieldworkActivities').where('date', '>=', windowStart)
         .select('traineeId', 'supervisorId', 'date', 'month', 'duration', 'format', 'status', 'sessionId', 'priorCreditId', 'activityType', 'traineeAcknowledgment').get(),
-      adminDb.collection('sessions').where('month', 'in', [currentMonth, previousMonth]).select('supervisorId', 'type', 'duration', 'month', 'date', 'traineeIds').get(),
+      adminDb.collection('sessions').where('month', 'in', [currentMonth, previousMonth]).select('supervisorId', 'type', 'duration', 'month', 'date', 'traineeIds', 'deleted').get(),
     ]);
 
     const adminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();

@@ -11,12 +11,11 @@ export function hoursReport(input: {
   month: string;
   supervisors: Supervisor[];
   trainees: Named[];
-  sessions: (Parameters<typeof ledgerEntries>[0][number] & { deleted?: boolean })[];
+  sessions: Parameters<typeof ledgerEntries>[0];
   rows: Parameters<typeof ledgerEntries>[1];
 }) {
-  const sessions = input.sessions.filter((session) => !session.deleted);
-  const ledger = supervisorLedger(sessions, input.rows);
-  const entries = ledgerEntries(sessions, input.rows).filter((entry) => entry.month === input.month);
+  const ledger = supervisorLedger(input.sessions, input.rows);
+  const entries = ledgerEntries(input.sessions, input.rows).filter((entry) => entry.month === input.month);
   const traineeNames = new Map(input.trainees.map((trainee) => [trainee.id, trainee.name]));
   const known = new Map(input.supervisors.map((supervisor) => [supervisor.id, supervisor]));
   const ids = [...ledger.keys()].filter((id) => ledger.get(id)!.has(input.month) && !known.get(id)?.isDemo);

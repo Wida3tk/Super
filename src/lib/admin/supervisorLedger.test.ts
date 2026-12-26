@@ -14,6 +14,12 @@ describe("supervisorLedger", () => {
     expect(supervisorLedger([], rows).get("S1")!.get("2026-10")!.group).toBe(4);
   });
 
+  it("leaves out a deleted session, and its place does not hide other hours that day", () => {
+    const session = { id: "s1", supervisorId: "S1", type: "individual", duration: 1, month: "2026-10", date: "2026-10-05", traineeIds: ["T1"], deleted: true };
+    expect(supervisorLedger([session], [row({ sessionId: "s1", status: "rejected" })]).get("S1")).toBeUndefined();
+    expect(supervisorLedger([session], [row({ duration: 2 })]).get("S1")!.get("2026-10")).toMatchObject({ total: 2, sessions: 1 });
+  });
+
   it("counts each individual hour", () => {
     expect(supervisorLedger([], [row({}), row({ traineeId: "T2" })]).get("S1")!.get("2026-10")!.individual).toBe(2);
   });
