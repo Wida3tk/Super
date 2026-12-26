@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { verifyBearerSecret } from "@/lib/security/secrets";
-import { hoursReport } from "@/lib/admin/hoursReport";
+import { hoursReport, reportMonths } from "@/lib/admin/hoursReport";
+import { addDays, riyadhToday } from "@/lib/trainee/leave";
 
 export const dynamic = "force-dynamic";
 
@@ -16,17 +17,22 @@ export async function GET(request: NextRequest) {
   }
   try {
     const { adminDb } = await import("@/lib/firebase/admin");
-    const [supervisors, trainees, sessions, rows] = await Promise.all([
-      adminDb.collection("supervisors").select("name", "isActive", "isDemo", "accountType").get(),
-      adminDb.collection("trainees").select("name", "isDemo", "status", "onboardingStage", "lifecycleStage", "lifecycleStageChangedAt").get(),
-      adminDb.collection("sessions").where("month", "==", month)
+    const months = reportMonths(month);
+    const today = riyadhToday();
+    const [supervisors, trainees, sessions, rows, bookings] = await Promise.all([
+      adminDb.collection("supervisors").select("name", "isActive", "isDemo", "accountType", "availableSeats", "leave").get(),
+      adminDb.collection("trainees").select("name", "isDemo", "status", "onboardingStage", "lifecycleStage", "lifecycleStageChangedAt", "currentSupervisorId", "leave").get(),
+      adminDb.collection("sessions").where("month", "in", months)
         .select("supervisorId", "type", "duration", "month", "date", "traineeIds", "deleted").get(),
-      adminDb.collection("fieldworkActivities").where("month", "==", month)
+      adminDb.collection("fieldworkActivities").where("month", "in", months)
         .select("traineeId", "supervisorId", "date", "month", "duration", "format", "status", "sessionId", "priorCreditId", "activityType", "traineeAcknowledgment").get(),
+      // Interviews still waiting for a result stay visible for a month.
+      adminDb.collection("bookings").where("date", ">=", addDays(today, -30))
+        .select("supervisorId", "studentName", "date", "time", "status", "bookingType", "meetingStatus").get(),
     ]);
     const list = (snap: { docs: { id: string; data: () => any }[] }) => snap.docs.map((d) => ({ ...d.data(), id: d.id }));
     return NextResponse.json(hoursReport({
-      month, supervisors: list(supervisors), trainees: list(trainees), sessions: list(sessions), rows: list(rows),
+      month, supervisors: list(supervisors), trainees: list(trainees), sessions: list(sessions), rows: list(rows), bookings: list(bookings), today,
     }), { headers });
   } catch (error) {
     console.error("Supervisor hours report failed:", error);
