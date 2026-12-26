@@ -29,7 +29,7 @@ describe("GET /api/reports/supervisor-hours", () => {
     const response = await call("2026-11", secret);
     expect(response.status).toBe(200);
     expect(response.headers.get("cache-control")).toBe("no-store");
-    expect(await response.json()).toEqual({ month: "2026-11", supervisors: [], withoutHours: [] });
+    expect(await response.json()).toMatchObject({ month: "2026-11", supervisors: [], withoutHours: [], completedInMonth: 0 });
   });
 
   it("hides the reason when the store fails", async () => {

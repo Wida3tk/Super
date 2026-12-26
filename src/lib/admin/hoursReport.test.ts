@@ -30,6 +30,18 @@ describe("hoursReport", () => {
     expect(report.supervisors).toEqual([]);
   });
 
+  it("counts real trainees by stage, and those who completed in the month", () => {
+    const report = hoursReport({ ...base, trainees: [
+      { id: "T1", lifecycleStage: "completed", lifecycleStageChangedAt: "2026-11-09T08:00:00Z" },
+      { id: "T2", lifecycleStage: "completed", lifecycleStageChangedAt: "2026-10-30T08:00:00Z" },
+      { id: "T3", status: "active" }, { id: "T4", status: "active", isDemo: true },
+    ] });
+    expect(report.completedInMonth).toBe(1);
+    expect(report.stages.filter((stage) => stage.count)).toEqual([
+      { key: "active_service", label: "البدء والاستمرار", count: 1 }, { key: "completed", label: "الإنهاء والإكمال", count: 2 },
+    ]);
+  });
+
   it("returns names and hours only, never ids", () => {
     const text = JSON.stringify(hoursReport({ ...base, sessions: [session({ traineeIds: ["T1", "T9"] })] }));
     expect(text).not.toMatch(/"(S1|T1|T9|s1)"/);

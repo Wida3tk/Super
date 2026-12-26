@@ -18,7 +18,7 @@ export async function GET(request: NextRequest) {
     const { adminDb } = await import("@/lib/firebase/admin");
     const [supervisors, trainees, sessions, rows] = await Promise.all([
       adminDb.collection("supervisors").select("name", "isActive", "isDemo", "accountType").get(),
-      adminDb.collection("trainees").select("name").get(),
+      adminDb.collection("trainees").select("name", "isDemo", "status", "onboardingStage", "lifecycleStage", "lifecycleStageChangedAt").get(),
       adminDb.collection("sessions").where("month", "==", month)
         .select("supervisorId", "type", "duration", "month", "date", "traineeIds", "deleted").get(),
       adminDb.collection("fieldworkActivities").where("month", "==", month)
