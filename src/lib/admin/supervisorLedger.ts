@@ -36,18 +36,14 @@ type Row = {
 const round = (n: number) => Math.round((n + Number.EPSILON) * 100) / 100;
 const empty = (): LedgerMonth => ({ payable: 0, pending: 0, disputed: 0, total: 0, sessions: 0, individual: 0, group: 0 });
 
-export function supervisorLedger(sessions: Session[], rows: Row[]) {
-  const out = new Map<string, Map<string, LedgerMonth>>();
-  const add = (supervisorId: string, month: string, kind: "individual" | "group", duration: number, pay: SessionPay) => {
+export interface LedgerEntry { supervisorId: string; month: string; kind: "individual" | "group"; duration: number; pay: SessionPay; traineeIds: string[] }
+
+/** Every session a supervisor worked, once each, with the trainees who attended. */
+export function ledgerEntries(sessions: Session[], rows: Row[]) {
+  const out: LedgerEntry[] = [];
+  const add = (supervisorId: string, month: string, kind: "individual" | "group", duration: number, pay: SessionPay, traineeIds: string[]) => {
     if (!supervisorId || !/^\d{4}-\d{2}$/.test(month)) return;
-    const months = out.get(supervisorId) || new Map<string, LedgerMonth>();
-    const entry = months.get(month) || empty();
-    entry[pay] += duration;
-    entry.total += duration;
-    entry.sessions += 1;
-    entry[kind] += duration;
-    months.set(month, entry);
-    out.set(supervisorId, months);
+    out.push({ supervisorId, month, kind, duration, pay, traineeIds });
   };
 
   const linked = new Map<string, Row[]>();
@@ -58,11 +54,11 @@ export function supervisorLedger(sessions: Session[], rows: Row[]) {
     const duration = Number(session.duration);
     if (!(duration > 0)) continue;
     const month = session.month || String(session.date || "").slice(0, 7);
-    add(session.supervisorId || "", month, session.type, duration, sessionPay(session, linked.get(session.id) || []));
+    add(session.supervisorId || "", month, session.type, duration, sessionPay(session, linked.get(session.id) || []), [...new Set(session.traineeIds || [])]);
     for (const traineeId of session.traineeIds || []) covered.add(`${session.supervisorId}|${traineeId}|${session.date}`);
   }
 
-  const groups = new Set<string>();
+  const groups = new Map<string, string[]>();
   for (const row of rows) {
     if (row.sessionId || row.priorCreditId || row.status !== "approved" || !String(row.activityType || "").startsWith("supervision_")) continue;
     const duration = Number(row.duration);
@@ -72,12 +68,33 @@ export function supervisorLedger(sessions: Session[], rows: Row[]) {
     const month = row.month || date.slice(0, 7);
     if (row.format === "group") {
       const key = `${row.supervisorId}|${date}|${duration}`;
-      if (groups.has(key)) continue;
-      groups.add(key);
-      add(row.supervisorId, month, "group", duration, "payable");
+      const attendees = groups.get(key);
+      if (attendees) {
+        if (!attendees.includes(row.traineeId)) attendees.push(row.traineeId);
+        continue;
+      }
+      const traineeIds = [row.traineeId];
+      groups.set(key, traineeIds);
+      add(row.supervisorId, month, "group", duration, "payable", traineeIds);
     } else {
-      add(row.supervisorId, month, "individual", duration, "payable");
+      add(row.supervisorId, month, "individual", duration, "payable", [row.traineeId]);
     }
+  }
+
+  return out;
+}
+
+export function supervisorLedger(sessions: Session[], rows: Row[]) {
+  const out = new Map<string, Map<string, LedgerMonth>>();
+  for (const { supervisorId, month, kind, duration, pay } of ledgerEntries(sessions, rows)) {
+    const months = out.get(supervisorId) || new Map<string, LedgerMonth>();
+    const entry = months.get(month) || empty();
+    entry[pay] += duration;
+    entry.total += duration;
+    entry.sessions += 1;
+    entry[kind] += duration;
+    months.set(month, entry);
+    out.set(supervisorId, months);
   }
 
   for (const months of out.values()) for (const entry of months.values()) for (const key of Object.keys(entry) as (keyof LedgerMonth)[]) entry[key] = round(entry[key]);
