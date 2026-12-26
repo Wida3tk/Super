@@ -1,16 +1,19 @@
+import { LIFECYCLE_STAGES, resolveLifecycleStage } from "@/lib/lifecycle/stages";
 import { ledgerEntries, supervisorLedger } from "./supervisorLedger";
 
 type Named = { id: string; name?: string };
 type Supervisor = Named & { isActive?: boolean; isDemo?: boolean; accountType?: string };
+type Trainee = Named & { isDemo?: boolean; status?: string; onboardingStage?: string; lifecycleStage?: string; lifecycleStageChangedAt?: string };
 
 /**
  * One month of supervision hours by supervisor and by trainee, counted the way
- * the supervisor's file counts them. Names and hours only.
+ * the supervisor's file counts them, and how many trainees stand at each stage
+ * today. Names, hours and counts only.
  */
 export function hoursReport(input: {
   month: string;
   supervisors: Supervisor[];
-  trainees: Named[];
+  trainees: Trainee[];
   sessions: Parameters<typeof ledgerEntries>[0];
   rows: Parameters<typeof ledgerEntries>[1];
 }) {
@@ -42,5 +45,16 @@ export function hoursReport(input: {
   const withoutHours = input.supervisors
     .filter((s) => s.isActive !== false && !s.isDemo && s.accountType !== "consultant" && !ids.includes(s.id))
     .map((s) => s.name || null);
-  return { month: input.month, supervisors, withoutHours };
+  const stages = new Map<string, number>();
+  let completedInMonth = 0;
+  for (const trainee of input.trainees) {
+    if (trainee.isDemo) continue;
+    const stage = resolveLifecycleStage(trainee);
+    stages.set(stage, (stages.get(stage) || 0) + 1);
+    if (stage === "completed" && String(trainee.lifecycleStageChangedAt || "").startsWith(input.month)) completedInMonth++;
+  }
+  return {
+    month: input.month, supervisors, withoutHours, completedInMonth,
+    stages: LIFECYCLE_STAGES.map(({ key, short }) => ({ key, label: short, count: stages.get(key) || 0 })),
+  };
 }
