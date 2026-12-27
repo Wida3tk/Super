@@ -6,6 +6,8 @@ import { traineeRules } from "@/lib/qaba/compliance";
 import { withContractDates } from "@/lib/qaba/contractDates";
 import { buildMonthCycle } from "@/lib/admin/controlRoom";
 import SupervisorPortal from "@/components/supervisor/portal/SupervisorPortal";
+import SatisfactionGate from "@/components/satisfaction/SatisfactionGate";
+import { dueSurvey } from "@/lib/satisfaction/server";
 import type { FieldworkActivity } from "@/types";
 
 interface Props {
@@ -176,7 +178,10 @@ export default async function SupervisorDashboardPage({ params, searchParams }: 
     return { id: doc.id, traineeId: g.traineeId, traineeName: g.traineeName, sourceFile: g.sourceFile, sheet: g.sheet, cell: g.cell, raw: g.raw || "", expectedMonth: g.expectedMonth || null, suggestion: g.suggestion || null, individual: Number(g.individual || 0), group: Number(g.group || 0) };
   }).sort((a, b) => a.traineeName.localeCompare(b.traineeName, "ar") || String(a.expectedMonth).localeCompare(String(b.expectedMonth)));
 
+  const survey = await dueSurvey("supervisor", supervisor);
   return (
+    <>
+    {survey && <SatisfactionGate key={survey.month} role="supervisor" month={survey.month} required={survey.required} supervisorName="" />}
     <SupervisorPortal
       locale={locale}
       supervisor={JSON.parse(JSON.stringify(supervisor))}
@@ -201,5 +206,6 @@ export default async function SupervisorDashboardPage({ params, searchParams }: 
       initialTraineeId={typeof query.trainee === "string" ? query.trainee : undefined}
       initialChatId={typeof query.chat === "string" ? query.chat : undefined}
     />
+    </>
   );
 }
