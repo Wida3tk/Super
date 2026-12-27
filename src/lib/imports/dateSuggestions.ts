@@ -30,7 +30,17 @@ export function suggestSessionDate(raw: string, expectedMonth: string, today: st
 
   // A readable date in the right month but the wrong year: a typo in the year (2926, 2025).
   const parsed = workbookDate(text);
-  if (parsed) return Number(parsed.slice(5, 7)) === month ? accept(Number(parsed.slice(8, 10))) : "";
+  if (parsed) {
+    if (Number(parsed.slice(5, 7)) !== month) return "";
+    const typedYear = Number(parsed.slice(0, 4));
+    const day = Number(parsed.slice(8, 10));
+    // Excel reads "15-11-25" (15 Nov 2025) as 2015-11-25: the year holds the day and the day holds the year.
+    if (typedYear !== year && day === year % 100 && typedYear > 2000 && typedYear <= 2031) {
+      // One year apart, it could equally be a mistyped year: leave it to the reviewer.
+      return Math.abs(typedYear - year) === 1 ? "" : accept(typedYear - 2000);
+    }
+    return accept(day);
+  }
 
   // Only a day: "22", "3".
   if (/^\d{1,2}$/.test(text)) return accept(Number(text));

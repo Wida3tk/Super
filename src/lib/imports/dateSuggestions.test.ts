@@ -46,3 +46,11 @@ it("suggests fixing a group month that is a year ahead", () => {
   expect(suggestGroupMonth("2026-07-29", "2027-08", today)).toBe("");
   expect(suggestGroupMonth("2026-08-29", "2026-08", today)).toBe("");
 });
+
+it("restores the day when Excel read a day-month-year date as year-month-day", () => {
+  expect(suggestSessionDate("2015-11-25", "2025-11", today)).toBe("2025-11-15");
+  expect(suggestSessionDate("2004-10-25", "2025-10", today)).toBe("2025-10-04");
+  expect(suggestSessionDate("2010-02-26", "2026-02", today)).toBe("2026-02-10");
+  // 24 Nov 2025 or 25 Nov with a mistyped year: the reviewer decides.
+  expect(suggestSessionDate("2024-11-25", "2025-11", today)).toBe("");
+});
