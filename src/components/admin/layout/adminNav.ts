@@ -45,7 +45,7 @@ export const ADMIN_SECTIONS: AdminSection[] = [
     ],
     match: ["/import"],
   },
-  { key: "months", label: "الاعتماد الشهري", icon: "calendarCheck", color: "#d97706", tabs: [{ path: "/months", label: "الاعتماد الشهري" }, { path: "/satisfaction", label: "تقييم الرضا" }] },
+  { key: "months", label: "الاعتماد الشهري", icon: "calendarCheck", color: "#d97706", tabs: [{ path: "/months", label: "الاعتماد الشهري" }, { path: "/hours-agent", label: "وكيل الساعات" }, { path: "/satisfaction", label: "تقييم الرضا" }] },
   { key: "messages", label: "المحادثات", icon: "message", color: "#0891b2", tabs: [{ path: "/messages", label: "المحادثات" }] },
   {
     key: "system",

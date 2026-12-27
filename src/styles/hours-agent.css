@@ -1,0 +1,13 @@
+.ha-intro{margin:0 0 14px;font-size:14px;line-height:1.9;color:#55627a}
+.ha-actions{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-top:8px;font-size:14px}
+.ha-actions select{font:inherit;padding:9px 10px;border:1px solid #cbd5e1;border-radius:10px;background:#fff;max-width:100%}
+.ha ul button{font:inherit;font-size:13px;padding:9px 14px;border:1px solid #d8dfeb;border-radius:10px;background:#fff;color:#001442;cursor:pointer;flex:none}
+.ha button:disabled{opacity:.55;cursor:not-allowed}
+.ha :is(button,select,summary,a):focus-visible{outline:2px solid #0d40fc;outline-offset:2px}
+.ha .ha-when{font-size:16px;line-height:1.7}
+.ha-group{border-bottom:1px solid #edf0f5;padding:4px 0}
+.ha-group summary{cursor:pointer;padding:10px 0;font-weight:700;font-size:15px}
+.ha-group summary small{margin-inline-start:8px;padding:2px 9px;border-radius:99px;background:#eef2ff;color:#0d40fc}
+.ha-group>a{display:inline-block;margin-bottom:10px;font-size:13px;color:#0d40fc}
+.ha-group li{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}
+@media(max-width:560px){.ha-group li{flex-direction:column}}
