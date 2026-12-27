@@ -3,6 +3,8 @@ import { adminDb } from "@/lib/firebase/admin";
 import { getAuthenticatedTrainee } from "@/lib/auth/serverAuth";
 import TraineeFieldworkDashboard from "@/components/trainee/TraineeFieldworkDashboard";
 import TraineePreAssignmentPortal from "@/components/trainee/TraineePreAssignmentPortal";
+import SatisfactionGate from "@/components/satisfaction/SatisfactionGate";
+import { dueSurvey } from "@/lib/satisfaction/server";
 import { getTraineeActivityLedger } from "@/lib/supervision/activityLedger";
 
 export default async function TraineeDashboardPage({
@@ -185,12 +187,16 @@ export default async function TraineeDashboardPage({
         String(b.periodEnd).localeCompare(String(a.periodEnd)),
       ),
   };
+  const survey = await dueSurvey("trainee", trainee);
   return (
+    <>
     <TraineeFieldworkDashboard
       trainee={trainee}
       supervisorName={supervisorName}
       initialActivities={activities}
       supervisionFile={supervisionFile}
     />
+    {survey && <SatisfactionGate key={survey.month} role="trainee" month={survey.month} required={survey.required} supervisorName={survey.supervisorName} />}
+    </>
   );
 }
