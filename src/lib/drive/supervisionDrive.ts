@@ -247,39 +247,49 @@ export async function grantDriveFileReaders(
   );
 }
 
+/**
+ * Creates a file with its content in one request. Sent with fetch rather than the
+ * googleapis media upload, which needs a Node stream that is missing in the deployed bundle.
+ */
+async function createDriveFile(resource: { name: string; parents: string[]; mimeType: string; appProperties: Record<string, string> }, bytes: Uint8Array) {
+  const tokenResult = await authClient().getAccessToken();
+  const token = typeof tokenResult === "string" ? tokenResult : tokenResult?.token;
+  if (!token) throw new Error("DRIVE_AUTH_FAILED");
+  const boundary = `sulukera-${crypto.randomUUID()}`;
+  const response = await fetch("https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&supportsAllDrives=true&fields=id,webViewLink", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": `multipart/related; boundary=${boundary}` },
+    body: Buffer.concat([
+      Buffer.from(`--${boundary}\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n${JSON.stringify(resource)}\r\n--${boundary}\r\nContent-Type: ${resource.mimeType}\r\n\r\n`),
+      Buffer.from(bytes),
+      Buffer.from(`\r\n--${boundary}--`),
+    ]),
+  });
+  if (!response.ok) throw new Error(`DRIVE_UPLOAD_FAILED:${response.status}`);
+  const created = (await response.json()) as { id?: string; webViewLink?: string };
+  if (!created.id) throw new Error("DRIVE_UPLOAD_FAILED");
+  return { id: created.id, link: created.webViewLink || "" };
+}
+
 const AGREEMENTS_FOLDER = "اتفاقيات الإشراف";
 
 /** Saves a signed quote or agreement PDF in «اتفاقيات الإشراف» under the supervision Drive root. */
 export async function saveAgreementPdf(params: { fileName: string; pdf: Uint8Array; offerId: string; kind: "quote" | "agreement" }) {
   const drive = getDriveClient();
   const folder = await findOrCreateFolder(drive, SUPERVISION_DRIVE_ROOT_FOLDER_ID, AGREEMENTS_FOLDER, { sulukeraType: "agreements" });
-  const created = await drive.files.create({
-    supportsAllDrives: true,
-    fields: "id,webViewLink",
-    requestBody: {
+  return createDriveFile({
       name: params.fileName.replace(/[\\/:*?"<>|]/g, "-"),
       parents: [folder],
       mimeType: "application/pdf",
       appProperties: { sulukeraType: params.kind, offerId: params.offerId },
-    },
-    media: { mimeType: "application/pdf", body: Readable.from(Buffer.from(params.pdf)) },
-  });
-  if (!created.data.id) throw new Error("DRIVE_UPLOAD_FAILED");
-  return { id: created.data.id, link: created.data.webViewLink || "" };
+    }, params.pdf);
 }
 
 /** Saves a PDF into a named folder under the supervision root (e.g. «المخالصات المالية»). */
 export async function saveSupervisionPdf(params: { folder: string; fileName: string; pdf: Uint8Array; appProperties: Record<string, string> }) {
   const drive = getDriveClient();
   const folder = await findOrCreateFolder(drive, SUPERVISION_DRIVE_ROOT_FOLDER_ID, params.folder, { sulukeraType: params.appProperties.sulukeraType || "documents" });
-  const created = await drive.files.create({
-    supportsAllDrives: true,
-    fields: "id,webViewLink",
-    requestBody: { name: params.fileName.replace(/[\\/:*?"<>|]/g, "-"), parents: [folder], mimeType: "application/pdf", appProperties: params.appProperties },
-    media: { mimeType: "application/pdf", body: Readable.from(Buffer.from(params.pdf)) },
-  });
-  if (!created.data.id) throw new Error("DRIVE_UPLOAD_FAILED");
-  return { id: created.data.id, link: created.data.webViewLink || "" };
+  return createDriveFile({ name: params.fileName.replace(/[\\/:*?"<>|]/g, "-"), parents: [folder], mimeType: "application/pdf", appProperties: params.appProperties }, params.pdf);
 }
 
 const PLATFORM_FILES_FOLDER = "ملفات المنصة";
@@ -288,18 +298,41 @@ const PLATFORM_FILES_FOLDER = "ملفات المنصة";
 export async function savePlatformFile(params: { name: string; bytes: Uint8Array; contentType: string }) {
   const drive = getDriveClient();
   const folder = await findOrCreateFolder(drive, SUPERVISION_DRIVE_ROOT_FOLDER_ID, PLATFORM_FILES_FOLDER, { sulukeraType: "platformFiles" });
-  const created = await drive.files.create({
-    supportsAllDrives: true,
-    fields: "id",
-    requestBody: { name: params.name.replace(/[\\/:*?"<>|]/g, "-"), parents: [folder], mimeType: params.contentType, appProperties: { sulukeraType: "platformFile" } },
-    media: { mimeType: params.contentType, body: Readable.from(Buffer.from(params.bytes)) },
-  });
-  if (!created.data.id) throw new Error("DRIVE_UPLOAD_FAILED");
-  return created.data.id;
+  return (await createDriveFile({ name: params.name.replace(/[\\/:*?"<>|]/g, "-"), parents: [folder], mimeType: params.contentType, appProperties: { sulukeraType: "platformFile" } }, params.bytes)).id;
 }
 
 export async function readDriveFile(fileId: string) {
   const result = await getDriveClient().files.get({ fileId, alt: "media", supportsAllDrives: true }, { responseType: "arraybuffer" });
+  return new Uint8Array(result.data as unknown as ArrayBuffer);
+}
+
+const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const GOOGLE_SHEET = "application/vnd.google-apps.spreadsheet";
+export type HoursFile = { id: string; name: string; mimeType: string; modifiedTime: string };
+
+/** Trainee trackers (by title) and supervisor workbooks (by their main sheet) changed since a day. */
+export async function listHoursFiles(since: string): Promise<HoursFile[]> {
+  const drive = getDriveClient();
+  const base = `trashed=false and modifiedTime > '${since}T00:00:00Z' and (mimeType='${XLSX}' or mimeType='${GOOGLE_SHEET}')`;
+  const files = new Map<string, HoursFile>();
+  for (const match of ["name contains 'تتبع الساعات'", `fullText contains '"لوحة المعلومات الرئيسية"'`]) {
+    let pageToken: string | undefined;
+    do {
+      const page: { data: drive_v3.Schema$FileList } = await drive.files.list({
+        q: `${base} and ${match}`, fields: "nextPageToken,files(id,name,mimeType,modifiedTime)", pageSize: 200, pageToken,
+        supportsAllDrives: true, includeItemsFromAllDrives: true,
+      });
+      for (const f of page.data.files || []) if (f.id) files.set(f.id, { id: f.id, name: f.name || "", mimeType: f.mimeType || "", modifiedTime: f.modifiedTime || "" });
+      pageToken = page.data.nextPageToken || undefined;
+    } while (pageToken);
+  }
+  return [...files.values()];
+}
+
+/** The file as xlsx bytes; a Google Sheet is exported first. */
+export async function readSpreadsheet(file: Pick<HoursFile, "id" | "mimeType">) {
+  if (file.mimeType !== GOOGLE_SHEET) return readDriveFile(file.id);
+  const result = await getDriveClient().files.export({ fileId: file.id, mimeType: XLSX }, { responseType: "arraybuffer" });
   return new Uint8Array(result.data as unknown as ArrayBuffer);
 }
 
