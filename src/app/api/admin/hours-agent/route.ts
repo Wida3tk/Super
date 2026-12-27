@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth/serverAuth";
-import { agentReport, dismissReview, ignoreFile, linkFile, runHoursAgent } from "@/lib/hoursAgent/run";
+import { agentReport, dismissReview, ignoreFile, linkFile, runHoursAgent, setLocking } from "@/lib/hoursAgent/run";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -18,6 +18,10 @@ export async function POST(request: NextRequest) {
   if (body.action === "run") {
     const { busy, error, remaining, checked } = await runHoursAgent();
     return NextResponse.json({ busy: !!busy, error: error || null, remaining: remaining || 0, checked: checked || 0 });
+  }
+  if (body.action === "lock" || body.action === "unlock") {
+    await setLocking(body.action === "lock", admin.uid);
+    return NextResponse.json({ ok: true });
   }
   const id = String(body.id || "");
   const done = body.action === "dismiss" ? await dismissReview(id, admin.uid)

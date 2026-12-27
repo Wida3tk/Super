@@ -9,6 +9,8 @@ import "@/styles/hours-agent.css";
 type Report = {
   state: AgentState; review: (AgentReview & { source: string })[]; openGaps: number;
   problems: { id: string; name: string; kind: string; problem: string }[]; trainees: { id: string; name: string }[];
+  lockErrors: { name: string; error: string }[];
+  canLock: number;
 };
 const KIND: Record<AgentReview["kind"], string> = {
   repeat: "جلسة مكررة", long: "أطول من 12 ساعة", mismatch: "المدة لا تطابق الوقت", overlap: "تداخل في الأوقات", locked: "شهر مقفل",
@@ -75,6 +77,17 @@ export default function HoursAgentAdmin({ locale }: { locale: string }) {
     setBusy(false);
   }
 
+  async function toggleLock(on: boolean) {
+    setBusy(true);
+    setNote("");
+    try {
+      await post({ action: on ? "lock" : "unlock" });
+      await load();
+      setNote(on ? "فُعّل القفل. اضغط افحص الآن ليتأكد الوكيل من الملفات." : "أُلغي القفل المجدول.");
+    } catch { setNote("تعذّر الحفظ، حاول مرة أخرى."); }
+    setBusy(false);
+  }
+
   const groups = useMemo(() => {
     const map = new Map<string, { id: string; name: string; items: Report["review"] }>();
     for (const item of report?.review || []) {
@@ -91,8 +104,9 @@ export default function HoursAgentAdmin({ locale }: { locale: string }) {
     <div className="satr ha">
       <section>
         <p className="ha-intro">يقارن الوكيل ملفات الساعات في Drive بالنظام كل يوم، ويضيف الجلسات الناقصة الواضحة فقط. لا يحذف ساعات ولا يُنقصها، وما لا يتأكد منه يظهر هنا للمراجعة.</p>
+        {state.stopped && <p className="ha-intro"><b>أنهى الوكيل عمله وتوقف. الساعات تُسجَّل على المنصة فقط.</b></p>}
         <div className="ha-actions">
-          <button type="button" className="sat-send" disabled={busy} onClick={run}>{busy ? "جارٍ العمل…" : "افحص الآن"}</button>
+          {!state.stopped && <button type="button" className="sat-send" disabled={busy} onClick={run}>{busy ? "جارٍ العمل…" : "افحص الآن"}</button>}
           <span role="status">{note}</span>
         </div>
         {state.error && <p className="sat-error">توقف آخر فحص: <span dir="ltr">{state.error}</span></p>}
@@ -104,6 +118,19 @@ export default function HoursAgentAdmin({ locale }: { locale: string }) {
         <div>للمراجعة<b>{report.review.length}</b></div>
         <div>جلسات تنتظر تاريخًا من المشرفين<b>{report.openGaps}</b></div>
       </div>
+      {!state.stopped && <section>
+        <h2>قفل ملفات الإكسل</h2>
+        <p className="ha-intro">من 1 يناير تصبح ملفات المتدربين والمشرفين للمشاهدة فقط. تُقفل المنصة كل ملف باسم الحساب المالك له، ثم يقرؤه الوكيل مرة أخيرة. ملفات من لم يفعّل حسابه تُقفل في 8 يناير، ثم يتوقف الوكيل.</p>
+        {state.locked !== undefined && <p className="ha-intro">أُقفل {state.locked} ملف، وبقي {state.toLock || 0}.</p>}
+        <div className="ha-actions ha-lock">
+          <b>{state.lockOn ? "القفل مجدول" : "القفل غير مفعّل"}</b>
+          <button type="button" disabled={busy} onClick={() => toggleLock(!state.lockOn)}>{state.lockOn ? "إلغاء القفل المجدول" : "فعّل القفل في 1 يناير"}</button>
+        </div>
+        {state.lockOn && report.canLock > 0 && <p className="ha-intro">{report.canLock} ملف جاهز للقفل التلقائي.</p>}
+        {report.lockErrors.length > 0 && <ul>
+          {report.lockErrors.map((f, i) => <li key={i}>{f.name}<br /><small>{f.error}</small></li>)}
+        </ul>}
+      </section>}
       {report.problems.length > 0 && <section>
         <h2>ملفات تحتاج ربطًا</h2>
         <ul>{report.problems.map((file) => <LinkFile key={file.id} file={file} trainees={report.trainees} busy={busy} act={act} />)}</ul>

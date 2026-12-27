@@ -186,3 +186,15 @@ export function matchByRows(rows: TrackerActivity[], byTrainee: Map<string, Exis
   }).sort((a, b) => b.score - a.score);
   return scores[0]?.score >= 0.8 && (scores[1]?.score || 0) <= 0.5 ? scores[0].id : null;
 }
+
+/** From this day hours are written on the platform only, and the Drive files become view only. */
+export const LOCK_DAY = "2027-01-01";
+/** Files of people without an active account stay open until this day. */
+export const LATE_LOCK_DAY = "2027-01-08";
+/** The agent stops for good on this day, whatever is left. */
+export const AGENT_END = "2027-01-15";
+
+export function shouldLock(today: string, person: { active: boolean } | null) {
+  if (today < LOCK_DAY) return false;
+  return today >= LATE_LOCK_DAY || !!person?.active;
+}

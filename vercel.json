@@ -23,6 +23,18 @@
     {
       "path": "/api/cron/hours-agent",
       "schedule": "30 4 * * *"
+    },
+    {
+      "path": "/api/cron/hours-agent",
+      "schedule": "5 21 * * *"
+    },
+    {
+      "path": "/api/cron/hours-agent",
+      "schedule": "5 22 * * *"
+    },
+    {
+      "path": "/api/cron/hours-agent",
+      "schedule": "5 23 * * *"
     }
   ],
   "regions": [
