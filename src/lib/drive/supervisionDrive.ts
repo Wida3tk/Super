@@ -16,19 +16,21 @@ export const DRIVE_CATEGORIES = {
 
 export type DriveCategory = keyof typeof DRIVE_CATEGORIES;
 
-function authClient() {
+function authClient(subject?: string) {
   return new google.auth.JWT({
     email: process.env.GOOGLE_SERVICE_ACCOUNT_EMAIL,
     key: process.env.GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY?.replace(/\\n/g, "\n"),
     scopes: ["https://www.googleapis.com/auth/drive"],
     subject:
+      subject ||
       process.env.GOOGLE_DRIVE_IMPERSONATED_EMAIL?.trim() ||
       process.env.GOOGLE_CALENDAR_ORGANIZER_EMAIL?.trim(),
   });
 }
 
-export function getDriveClient() {
-  return google.drive({ version: "v3", auth: authClient() });
+/** Acts as the platform's Drive account, or as another account of the organisation. */
+export function getDriveClient(subject?: string) {
+  return google.drive({ version: "v3", auth: authClient(subject) });
 }
 
 function escapeQuery(value: string) {
@@ -308,7 +310,7 @@ export async function readDriveFile(fileId: string) {
 
 const XLSX = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 const GOOGLE_SHEET = "application/vnd.google-apps.spreadsheet";
-export type HoursFile = { id: string; name: string; mimeType: string; modifiedTime: string };
+export type HoursFile = { id: string; name: string; mimeType: string; modifiedTime: string; owner?: string };
 
 /** Trainee trackers (by title) and supervisor workbooks (by their main sheet) changed since a day. */
 export async function listHoursFiles(since: string): Promise<HoursFile[]> {
@@ -319,14 +321,31 @@ export async function listHoursFiles(since: string): Promise<HoursFile[]> {
     let pageToken: string | undefined;
     do {
       const page: { data: drive_v3.Schema$FileList } = await drive.files.list({
-        q: `${base} and ${match}`, fields: "nextPageToken,files(id,name,mimeType,modifiedTime)", pageSize: 200, pageToken,
+        q: `${base} and ${match}`, fields: "nextPageToken,files(id,name,mimeType,modifiedTime,owners(emailAddress))", pageSize: 200, pageToken,
         supportsAllDrives: true, includeItemsFromAllDrives: true,
       });
-      for (const f of page.data.files || []) if (f.id) files.set(f.id, { id: f.id, name: f.name || "", mimeType: f.mimeType || "", modifiedTime: f.modifiedTime || "" });
+      for (const f of page.data.files || []) if (f.id) files.set(f.id, { id: f.id, name: f.name || "", mimeType: f.mimeType || "", modifiedTime: f.modifiedTime || "", owner: f.owners?.[0]?.emailAddress || "" });
       pageToken = page.data.nextPageToken || undefined;
     } while (pageToken);
   }
   return [...files.values()];
+}
+
+/** Whether the file's owner account can lock it. Reads only. */
+export async function canLockFile(file: Pick<HoursFile, "id" | "owner">) {
+  if (!file.owner) return false;
+  const result = await getDriveClient(file.owner).files.get({ fileId: file.id, supportsAllDrives: true, fields: "capabilities(canModifyOwnerContentRestriction)" });
+  return result.data.capabilities?.canModifyOwnerContentRestriction === true;
+}
+
+/** View only for everyone, sharing unchanged. Only the owner can unlock it, from Drive. */
+export async function lockFile(file: Pick<HoursFile, "id" | "owner">, reason: string) {
+  if (!file.owner) throw new Error("DRIVE_OWNER_UNKNOWN");
+  const result = await getDriveClient(file.owner).files.update({
+    fileId: file.id, supportsAllDrives: true, fields: "contentRestrictions",
+    requestBody: { contentRestrictions: [{ readOnly: true, ownerRestricted: true, reason }] },
+  });
+  if (!result.data.contentRestrictions?.some((item) => item.readOnly)) throw new Error("DRIVE_LOCK_FAILED");
 }
 
 /** The file as xlsx bytes; a Google Sheet is exported first. */

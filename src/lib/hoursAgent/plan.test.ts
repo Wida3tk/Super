@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { auditHours, matchByRows, planSupervision, planWork, windowStart, type ExistingHour } from "./plan";
+import { auditHours, matchByRows, planSupervision, planWork, shouldLock, windowStart, type ExistingHour } from "./plan";
 import type { TrackerActivity } from "@/lib/imports/traineeTracker";
 import type { ImportedHour } from "@/lib/imports/supervisorWorkbook";
 
@@ -87,4 +87,12 @@ it("recognises a tracker without an email only by a clear match", () => {
   expect(matchByRows(rows, new Map([["T1", own], ["T2", own]]))).toBeNull();
   expect(matchByRows(rows.slice(0, 10), new Map([["T1", own]]))).toBeNull();
   expect(matchByRows(rows, new Map([["T1", own.slice(0, 10)]]))).toBeNull();
+});
+
+it("locks active people's files on 1 January and the rest a week later", () => {
+  expect(shouldLock("2026-12-31", { active: true })).toBe(false);
+  expect(shouldLock("2027-01-01", { active: true })).toBe(true);
+  expect(shouldLock("2027-01-01", { active: false })).toBe(false);
+  expect(shouldLock("2027-01-07", null)).toBe(false);
+  expect(shouldLock("2027-01-08", null)).toBe(true);
 });
