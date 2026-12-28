@@ -1,10 +1,11 @@
 import "server-only";
-import { adminDb } from "@/lib/firebase/admin";
+import { adminAuth, adminDb } from "@/lib/firebase/admin";
 import { isCompetencyEvaluator } from "@/lib/admin/accountType";
 import { assistantCanAccessSupervisor, type AssistantAccess } from "@/lib/auth/assistantPolicy";
 import { AssistantError, assistantAudit, liveAssistant } from "@/lib/auth/assistantOperations";
 import { deadlineOf, isCandidateAssessment, STAGES, TRACK_LABEL, type Assessment } from "./model";
 import { col, loadAssessment } from "./server";
+import { createCandidate } from "./create";
 import { linkEvaluator } from "./link";
 
 const CLOSED = ["done", "withdrawn", "failed"];
@@ -37,7 +38,7 @@ export async function assistantCompetencyBoard(user: AssistantAccess) {
       deadline: a.paidAt ? deadlineOf(a) : "", createdAt: String(a.createdAt || ""),
     }))
     .sort((x, y) => Number(!!x.evaluatorId) - Number(!!y.evaluatorId) || y.createdAt.localeCompare(x.createdAt));
-  return { candidates, evaluators };
+  return { candidates, evaluators, canCreate: user.competencyCreate === true };
 }
 
 /** Links or moves a candidate to an evaluator in the assistant's scope; the first link emails the candidate their start link. */
@@ -53,4 +54,37 @@ export async function assistantLinkCandidate(user: AssistantAccess, candidateId:
   if ("error" in linked) throw new AssistantError(String(linked.error), linked.error === "DRIVE_FAILED" ? 502 : 400);
   await adminDb.runTransaction(async (tx) => assistantAudit(tx, current, "assistant_competency_linked", candidateId, { evaluatorId, previous: a.evaluatorId || null, competency: true }));
   return { first };
+}
+
+/** Registers a paid candidate when the admin granted this account the permission, and links them if an evaluator was chosen. */
+export async function assistantCreateCandidate(user: AssistantAccess, input: Record<string, unknown>) {
+  const current = await adminDb.runTransaction((tx) => liveAssistant(tx, user));
+  if (current.competencyCreate !== true) throw new AssistantError("FORBIDDEN");
+  const evaluatorId = String(input.evaluatorId || "");
+  if (evaluatorId && !(await evaluatorsFor(current)).some((e) => e.id === evaluatorId)) throw new AssistantError("NOT_AN_EVALUATOR", 400);
+  const email = String(input.email || "").trim().toLowerCase();
+  // Linking sends a password link to this email, so it must never be a staff login.
+  if (email === current.email.toLowerCase() || email === process.env.ADMIN_EMAIL?.trim().toLowerCase()) throw new AssistantError("EMAIL_EXISTS", 409);
+  if (email) {
+    try {
+      const role = (await adminAuth.getUserByEmail(email)).customClaims?.role;
+      if (role && !["trainee", "candidate", "client"].includes(String(role))) throw new AssistantError("EMAIL_EXISTS", 409);
+    } catch (error) {
+      if (error instanceof AssistantError) throw error;
+      if (!["auth/user-not-found", "auth/invalid-email"].includes(String((error as { code?: string }).code))) throw error;
+    }
+  }
+  const created = await createCandidate(input, `assistant:${current.email}`);
+  if ("error" in created) throw new AssistantError(created.error, created.status);
+  const { id, name } = created.assessment;
+  await adminDb.runTransaction(async (tx) => assistantAudit(tx, current, "assistant_competency_created", id, { track: created.assessment.track, paidAt: created.assessment.paidAt, competency: true }));
+  if (!evaluatorId) return { id, linked: false, message: `أُضيف ${name}. أسنده لمقيّم ليبدأ.` };
+  // The file exists from here on: a failed link is reported, not thrown, so nobody adds the candidate twice.
+  try {
+    await assistantLinkCandidate(user, id, evaluatorId);
+    return { id, linked: true, message: `أُضيف ${name} وأُسند للمقيّم، ووصله بريد بدء الخدمة وإنشاء كلمة المرور.` };
+  } catch (error) {
+    console.error("assistant competency link", id, error);
+    return { id, linked: false, message: `أُضيف ${name}، لكن تعذّر إسناده للمقيّم. أسنده من القائمة بعد قليل.` };
+  }
 }

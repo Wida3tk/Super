@@ -3,10 +3,11 @@ export const runtime = "nodejs";
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
 import { requireAdmin } from "@/lib/auth/serverAuth";
-import { attemptsLabel, isExpired, MAX_INTERVIEWS, reachedInterview, type Assessment, type Track } from "@/lib/competency/model";
+import { attemptsLabel, isExpired, MAX_INTERVIEWS, reachedInterview, type Assessment } from "@/lib/competency/model";
 import { creditFor } from "@/lib/competency/credit";
 import { candidateInviteLink, col, loadAssessment, log, notify, supervisorById } from "@/lib/competency/server";
 import { driveClient, syncFolderReaders } from "@/lib/competency/drive";
+import { createCandidate } from "@/lib/competency/create";
 import { linkEvaluator } from "@/lib/competency/link";
 
 const clean = (v: unknown, max = 200) => String(v ?? "").trim().slice(0, max);
@@ -16,32 +17,16 @@ export async function POST(req: NextRequest) {
   const admin = await requireAdmin();
   if (!admin) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   const body = await req.json().catch(() => ({}));
-  const name = clean(body.name, 120);
-  const email = clean(body.email, 200).toLowerCase();
-  const phone = clean(body.phone, 40);
-  const track: Track = body.track === "renewal" ? "renewal" : "new";
-  const paidAt = clean(body.paidAt, 10);
-  if (!name || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !isDay(paidAt) || paidAt > new Date().toISOString().slice(0, 10))
-    return NextResponse.json({ error: "INVALID_INPUT" }, { status: 400 });
-  const existing = await col().where("email", "==", email).get();
-  const open = existing.docs.find((d) => !["done", "withdrawn", "failed"].includes(String(d.data().stage)));
-  if (open) return NextResponse.json({ error: "ALREADY_OPEN", id: open.id }, { status: 409 });
-  const supervisorEmail = await adminDb.collection("supervisors").where("email", "==", email).limit(1).get();
-  if (!supervisorEmail.empty) return NextResponse.json({ error: "EMAIL_IS_SUPERVISOR" }, { status: 409 });
-  const now = new Date().toISOString();
-  const ref = col().doc();
-  const a: Assessment = { id: ref.id, name, email, phone, track, stage: "new", paidAt, evaluatorId: null, skills: {}, documents: {}, interviews: [], round: 0, credited: null, createdAt: now };
-  const { id: _omit, ...data } = a;
-  void _omit;
-  await ref.set({ ...data, createdBy: admin.email || "admin", updatedAt: now });
-  await log(ref.id, "created", admin.email || "admin", { track, paidAt });
+  const created = await createCandidate(body, admin.email || "admin");
+  if ("error" in created) return NextResponse.json({ error: created.error, id: created.id }, { status: created.status });
+  const a = created.assessment;
   let inviteLink = "";
   if (body.evaluatorId) {
     const linked = await linkEvaluator(a, clean(body.evaluatorId), admin.email || "admin");
-    if ("error" in linked) return NextResponse.json({ id: ref.id, warning: linked.error }, { status: 201 });
+    if ("error" in linked) return NextResponse.json({ id: a.id, warning: linked.error }, { status: 201 });
     inviteLink = linked.inviteLink;
   }
-  return NextResponse.json({ id: ref.id, inviteLink: process.env.EMAIL_SERVICE_API_KEY ? undefined : inviteLink || undefined }, { status: 201 });
+  return NextResponse.json({ id: a.id, inviteLink: process.env.EMAIL_SERVICE_API_KEY ? undefined : inviteLink || undefined }, { status: 201 });
 }
 
 export async function PATCH(req: NextRequest) {

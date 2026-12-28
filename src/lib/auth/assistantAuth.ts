@@ -11,5 +11,5 @@ export async function getAuthenticatedAssistant(): Promise<AssistantAccess | nul
   if (!data || data.active !== true || data.role !== ASSISTANT_ROLE || !validAssistantScope(data) ||
       !user.email || String(data.email).toLowerCase() !== user.email.trim().toLowerCase()) return null;
   return { id: user.uid, name: String(data.name), email: String(data.email), active: true,
-    scope: data.scope, supervisorIds: data.supervisorIds };
+    scope: data.scope, supervisorIds: data.supervisorIds, competencyCreate: data.competencyCreate === true };
 }

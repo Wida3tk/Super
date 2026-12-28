@@ -11,7 +11,7 @@ import { cancelIntake, followUpFacts, recordIntakeInterview, remindIntakeTrainee
 import { openIntake } from "@/lib/onboarding/intakeServer";
 import { inviteTrainee, resetTraineePassword } from "@/lib/auth/supervisorInvite";
 import { sendAgreementEmail } from "@/lib/email/emailService";
-import { assistantCompetencyBoard, assistantLinkCandidate } from "@/lib/competency/assistant";
+import { assistantCompetencyBoard, assistantCreateCandidate, assistantLinkCandidate } from "@/lib/competency/assistant";
 export const dynamic = "force-dynamic";
 const emailValid = (email: string) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 const clean = (value: unknown, max = 200) => typeof value === "string" ? value.trim().slice(0, max) : "";
@@ -150,9 +150,9 @@ export async function POST(req: NextRequest) {
   const user = await getAuthenticatedAssistant();
   if (!user) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const body = await req.json();
-  const allowed: Record<string, string[]> = { intake: ["action", "name", "email", "phone", "license", "serviceType", "orderRef", "supervisorScope", "supervisorIds", "interviewDone", "interviewSupervisorId", "wantsToContinue"], create: ["action", "name", "email", "phone", "license", "supervisorId"], phone: ["action", "traineeId", "phone"], invite: ["action", "traineeId"], reset: ["action", "traineeId"], competency_link: ["action", "candidateId", "evaluatorId"], intake_remind: ["action", "traineeId"], intake_cancel: ["action", "traineeId", "reason"], intake_interview: ["action", "traineeId", "supervisorId", "wantsToContinue"], request: ["action", "traineeId", "requestType", "proposal", "note"] };
+  const allowed: Record<string, string[]> = { intake: ["action", "name", "email", "phone", "license", "serviceType", "orderRef", "supervisorScope", "supervisorIds", "interviewDone", "interviewSupervisorId", "wantsToContinue"], create: ["action", "name", "email", "phone", "license", "supervisorId"], phone: ["action", "traineeId", "phone"], invite: ["action", "traineeId"], reset: ["action", "traineeId"], competency_link: ["action", "candidateId", "evaluatorId"], competency_create: ["action", "name", "email", "phone", "track", "paidAt", "evaluatorId"], intake_remind: ["action", "traineeId"], intake_cancel: ["action", "traineeId", "reason"], intake_interview: ["action", "traineeId", "supervisorId", "wantsToContinue"], request: ["action", "traineeId", "requestType", "proposal", "note"] };
   if (!body || typeof body.action !== "string" || !Object.prototype.hasOwnProperty.call(allowed, body.action) || Object.keys(body).some(key => !allowed[body.action].includes(key))) return NextResponse.json({ error: "ACTION_NOT_ALLOWED" }, { status: 403 });
-  if (body.action === "competency_link" ? !validDocumentId(body.candidateId) || !validDocumentId(body.evaluatorId) : !["create", "intake"].includes(body.action) && !validDocumentId(body.traineeId)) return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
+  if (body.action === "competency_link" ? !validDocumentId(body.candidateId) || !validDocumentId(body.evaluatorId) : !["create", "intake", "competency_create"].includes(body.action) && !validDocumentId(body.traineeId)) return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
   try {
     if (body.action === "intake") {
       const parsed = parseIntakeInput(body);
@@ -199,6 +199,7 @@ export async function POST(req: NextRequest) {
       });
       return NextResponse.json({ success: true, id: ref.id });
     }
+    if (body.action === "competency_create") return NextResponse.json({ success: true, ...(await assistantCreateCandidate(user, body)) });
     if (body.action === "competency_link") {
       const { first } = await assistantLinkCandidate(user, body.candidateId, body.evaluatorId);
       return NextResponse.json({ success: true, message: first ? "أُسند المتدرب للمقيّم، ووصله بريد بدء الخدمة وإنشاء كلمة المرور." : "نُقل المتدرب للمقيّم الجديد، ووصل المقيّم إشعار." });
