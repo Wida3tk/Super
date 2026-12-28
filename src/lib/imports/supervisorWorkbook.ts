@@ -107,6 +107,17 @@ function parseHours(sheet: ExcelJS.Worksheet, today: string, date1904: boolean, 
         if (label.includes("فردي")) individualColumn = column;
         if (label.includes("جماعي")) groupColumn = column;
       }
+      // Table 10 of the shared template has no "individual"/"group" headings.
+      // Its total row still sums exactly those two columns, in that order.
+      if (!individualColumn && !groupColumn) {
+        const sums: number[] = [];
+        for (let column = start.column; column <= endColumn; column += 1) {
+          const cell = sheet.getCell(blockRow + 10, column);
+          if (cell.isMerged && cell.master.address !== cell.address) continue;
+          if (/^SUM\(/i.test(cell.formula || "")) sums.push(column);
+        }
+        if (sums.length === 2) [individualColumn, groupColumn] = sums;
+      }
       for (let offset = 0; offset < 7; offset += 1) {
         const row = blockRow + 3 + offset;
         const individual = individualColumn ? number(sheet.getCell(row, individualColumn).value) : 0;
