@@ -6,6 +6,7 @@ import { requireAdmin } from "@/lib/auth/serverAuth";
 import { syncTraineeFieldworkTotals } from "@/lib/fieldwork/syncTotals";
 import { sendTraineeInvitationEmail } from "@/lib/email/emailService";
 import { priorSafeImportBatch } from "@/lib/imports/priorSafeBatch";
+import { newWork, type SkippedWork } from "@/lib/imports/newWork";
 import { offersSupervision } from "@/lib/admin/accountType";
 
 export const dynamic = "force-dynamic";
@@ -55,6 +56,9 @@ type ImportPreview = {
   activityCount: number;
   fieldworkHours: number;
   supervisionHours: number;
+  newActivities: number;
+  newHours: number;
+  skipped: SkippedWork[];
 };
 
 const ACTIVITY_TYPES = new Set([
@@ -116,6 +120,28 @@ function activityId(email: string, row: LegacyActivity) {
     row.duration,
   ].join("|");
   return `legacy_${createHash("sha256").update(key).digest("hex").slice(0, 32)}`;
+}
+
+/** What this file adds to the trainee's record, with every stored session known, rejected ones too. */
+async function planFor(trainee: ParsedTrainee, traineeId: string | null) {
+  const stored = traineeId
+    ? (await adminDb.collection("fieldworkActivities").where("traineeId", "==", traineeId).get()).docs
+    : [];
+  return newWork(
+    trainee.activities,
+    stored.map((doc) => {
+      const data = doc.data();
+      return {
+        id: doc.id,
+        date: String(data.date || ""),
+        startTime: String(data.startTime || ""),
+        endTime: String(data.endTime || ""),
+        duration: Number(data.duration || 0),
+        activityType: String(data.activityType || ""),
+      };
+    }),
+    (row) => activityId(trainee.email, row),
+  );
 }
 
 function appPasswordLink(firebaseLink: string) {
@@ -223,15 +249,20 @@ export async function POST(request: NextRequest) {
       const supervision = trainee.activities
         .filter((row) => row.activityType.startsWith("supervision_"))
         .reduce((sum, row) => sum + Number(row.duration), 0);
+      const existingTraineeId = existing.size === 1 ? existing.docs[0].id : null;
+      const plan = await planFor(trainee, existingTraineeId);
       preview.push({
         name: trainee.name,
         email: trainee.email,
         license: trainee.license,
-        existingTraineeId: existing.size === 1 ? existing.docs[0].id : null,
+        existingTraineeId,
         duplicateCount: existing.size,
         activityCount: trainee.activities.length,
         fieldworkHours: fieldwork,
         supervisionHours: supervision,
+        newActivities: plan.add.length,
+        newHours: plan.hours,
+        skipped: plan.skipped,
       });
     }
 
@@ -367,9 +398,8 @@ export async function POST(request: NextRequest) {
       let createdActivities = 0;
       // A trainee tracker is authoritative for fieldwork only. Supervision
       // hours must come from the supervisor's records.
-      const fieldworkActivities = trainee.activities.filter(
-        (row) => row.activityType === "direct" || row.activityType === "indirect",
-      );
+      const plan = await planFor(trainee, existingId);
+      const fieldworkActivities = plan.add;
       for (let offset = 0; offset < fieldworkActivities.length; offset += 400) {
         const chunk: LegacyActivity[] = fieldworkActivities.slice(offset, offset + 400);
         const refs = chunk.map((row) =>
@@ -472,6 +502,7 @@ export async function POST(request: NextRequest) {
         traineeId: traineeRef.id,
         name: trainee.name,
         createdActivities,
+        skipped: plan.skipped,
         totals,
         emailSent,
         accountStatus:
