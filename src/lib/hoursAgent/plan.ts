@@ -30,13 +30,13 @@ const minutes = (time?: string) => {
   return match ? Number(match[1]) * 60 + Number(match[2]) : null;
 };
 /** Start and end in minutes; a session past midnight ends on the next day. */
-function span(row: { startTime?: string; endTime?: string }) {
+export function span(row: { startTime?: string; endTime?: string }) {
   const start = minutes(row.startTime);
   const end = minutes(row.endTime);
   return start === null || end === null ? null : { start, end: end <= start ? end + 1440 : end };
 }
-const overlaps = (a: ReturnType<typeof span>, b: ReturnType<typeof span>) => !!a && !!b && a.start < b.end && b.start < a.end;
-const isWork = (type: string) => type === "direct" || type === "indirect";
+export const overlaps = (a: ReturnType<typeof span>, b: ReturnType<typeof span>) => !!a && !!b && a.start < b.end && b.start < a.end;
+export const isWork = (type: string) => type === "direct" || type === "indirect";
 const times = (row: { startTime?: string; endTime?: string }) => row.startTime && row.endTime ? `من ${row.startTime} إلى ${row.endTime}` : "";
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
