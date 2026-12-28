@@ -57,6 +57,18 @@ export async function PATCH(req: NextRequest) {
   const admin = await requireAdmin();
   if (!admin) return NextResponse.json({ error: "UNAUTHORIZED" }, { status: 401 });
   const body = await req.json();
+  // The competency permission alone: scope and sign-in stay as they are.
+  if (typeof body.competencyCreate === "boolean" && body.active === undefined) {
+    if (!validDocumentId(body.id)) return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
+    const target = adminDb.collection("administrativeAssistants").doc(body.id);
+    if (!(await target.get()).exists) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });
+    const permission = adminDb.batch(), at = new Date().toISOString();
+    permission.update(target, { competencyCreate: body.competencyCreate, updatedAt: at });
+    permission.create(adminDb.collection("activityLog").doc(), { type: "assistant_access_changed", actorId: admin.uid, message: "تعديل صلاحية مساعد إداري", createdAt: at,
+      meta: { assistantId: body.id, competencyCreate: body.competencyCreate } });
+    await permission.commit();
+    return NextResponse.json({ success: true });
+  }
   if (!validDocumentId(body.id) || typeof body.active !== "boolean" || !validAssistantScope(body)) return NextResponse.json({ error: "INVALID_DATA" }, { status: 400 });
   const ref = adminDb.collection("administrativeAssistants").doc(body.id);
   if (!(await ref.get()).exists) return NextResponse.json({ error: "NOT_FOUND" }, { status: 404 });

@@ -4,14 +4,15 @@ const state = vi.hoisted(() => ({ user: null as any, live: {} as any, trainee: {
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/auth/assistantAuth", () => ({ getAuthenticatedAssistant: async () => state.user }));
 vi.mock("@/lib/firebase/admin", () => {
-  const ref = (path: string): any => ({ path, doc: (id = "auto") => ref(`${path}/${id}`), where: () => ref(path), limit: () => ref(path),
+  const ref = (path: string): any => ({ path, id: path.split("/").pop(), doc: (id = "auto") => ref(`${path}/${id}`), collection: (name: string) => ref(`${path}/${name}`),
+    set: async (data: any) => { state.writes.push({ path, data }); }, add: async (data: any) => { state.writes.push({ path: `${path}/auto`, data }); }, where: () => ref(path), limit: () => ref(path),
     get: async () => path.startsWith("administrativeAssistants/") ? { exists: true, data: () => state.live }
       : path.startsWith("trainees/") ? { id: "t", ref: ref(path), exists: true, data: () => state.trainee }
       : { exists: false, data: () => undefined, docs: [], empty: true } });
   return { adminDb: { collection: ref, runTransaction: async (callback: any) => callback({ get: (reference: any) => reference.get(),
     set: (r: any, data: any) => state.writes.push({ path: r.path, data }), update: (r: any, data: any) => state.writes.push({ path: r.path, data }),
     create: (r: any, data: any) => state.writes.push({ path: r.path, data }), delete: (r: any) => state.writes.push({ path: r.path, deleted: true }),
-  }) }, adminAuth: {} };
+  }) }, adminAuth: { getUserByEmail: async () => { throw Object.assign(new Error("none"), { code: "auth/user-not-found" }); } } };
 });
 import { GET, POST } from "./route";
 const request = (body: any) => new NextRequest("https://test/api/assistant", { method: "POST", body: JSON.stringify(body) });
@@ -48,4 +49,18 @@ it("creates a pending request instead of changing the supervisor", async () => {
   expect((await POST(request({ action: "request", traineeId: "t", requestType: "assign_supervisor", proposal: "s", note: "Review assignment" }))).status).toBe(200);
   expect(state.writes.some(w => w.path.startsWith("assistantRequests/") && w.data.status === "pending")).toBe(true);
   expect(state.writes.some(w => w.path.startsWith("trainees/"))).toBe(false);
+});
+it("registers competency candidates only for an account the admin allowed, checked live", async () => {
+  const body = { action: "competency_create", name: "Candidate", email: "c@test.org", phone: "", track: "new", paidAt: "2026-01-05", evaluatorId: "" };
+  state.user.competencyCreate = true;
+  expect((await POST(request(body))).status).toBe(403); expect(state.writes).toEqual([]);
+  state.live.competencyCreate = true;
+  expect((await POST(request({ ...body, stage: "done" }))).status).toBe(403);
+  expect((await POST(request({ ...body, email: "a@test.org" }))).status).toBe(409);
+  expect((await POST(request({ ...body, paidAt: "2999-01-01" }))).status).toBe(400); expect(state.writes).toEqual([]);
+  const response = await POST(request(body));
+  expect(response.status).toBe(200); expect((await response.json()).linked).toBe(false);
+  const file = state.writes.find(w => w.path.startsWith("competencyCandidates/") && !w.path.includes("/history"));
+  expect(file.data).toMatchObject({ email: "c@test.org", stage: "new", evaluatorId: null, createdBy: "assistant:a@test.org" });
+  expect(state.writes.some(w => w.path.startsWith("activityLog/") && w.data.type === "assistant_competency_created")).toBe(true);
 });

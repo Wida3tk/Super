@@ -8,7 +8,7 @@ export async function liveAssistant(tx: FirebaseFirestore.Transaction, user: Ass
   const record = await tx.get(adminDb.collection("administrativeAssistants").doc(user.id));
   const data = record.data();
   if (!data || data.active !== true || data.role !== "administrative_assistant" || data.email !== user.email || !validAssistantScope(data)) throw new AssistantError("ACCESS_DISABLED");
-  return { ...user, scope: data.scope, supervisorIds: data.supervisorIds } as AssistantAccess;
+  return { ...user, scope: data.scope, supervisorIds: data.supervisorIds, competencyCreate: data.competencyCreate === true } as AssistantAccess;
 }
 export async function scopedTrainee(tx: FirebaseFirestore.Transaction, user: AssistantAccess, id: string) {
   const current = await liveAssistant(tx, user);

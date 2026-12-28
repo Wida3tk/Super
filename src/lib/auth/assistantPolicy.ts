@@ -1,5 +1,7 @@
 export const ASSISTANT_ROLE = "administrative_assistant";
-export type AssistantAccess = { id: string; name: string; email: string; active: boolean; scope: "all" | "supervisors"; supervisorIds: string[] };
+export type AssistantAccess = { id: string; name: string; email: string; active: boolean; scope: "all" | "supervisors"; supervisorIds: string[];
+  /** Granted per account by the admin: may register new competency-assessment candidates. */
+  competencyCreate?: boolean };
 export function validDocumentId(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= 200 && !value.includes("/") && value !== "." && value !== "..";
 }
