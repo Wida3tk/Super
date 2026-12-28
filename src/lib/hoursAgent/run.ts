@@ -77,7 +77,7 @@ async function lock(file: HoursFile, record: FileRecord, update: (id: string, da
 async function loadContext() {
   const [trainees, supervisors, activities, approvals, snapshots, credits, reconciliations] = await Promise.all([
     adminDb.collection("trainees").select("name", "email", "lifecycleStage", "currentSupervisorId", "accountStatus").get(),
-    adminDb.collection("supervisors").select("name", "email", "accountStatus", "isActive").get(),
+    adminDb.collection("supervisors").select("name", "email", "hoursFileEmails", "accountStatus", "isActive").get(),
     adminDb.collection("fieldworkActivities").select("traineeId", "date", "startTime", "endTime", "duration", "activityType", "format", "status").get(),
     adminDb.collection("monthlyApprovals").select("traineeId", "month", "locked").get(),
     adminDb.collection("monthlySnapshots").select("traineeId", "month", "lockedAt").get(),
@@ -105,7 +105,7 @@ async function loadContext() {
   reconciliations.docs.map((d) => d.data()).filter((d) => d.status === "pending").forEach((d) => mark(closed, d.traineeId, String(d.candidate?.date || "").slice(0, 7)));
   return {
     people, hours, locked, closed,
-    supervisors: supervisors.docs.map((doc) => ({ id: doc.id, name: String(doc.data().name || ""), email: normalizeIdentityEmail(doc.data().email), active: doc.data().accountStatus === "active" || doc.data().isActive === false })),
+    supervisors: supervisors.docs.map((doc) => ({ id: doc.id, name: String(doc.data().name || ""), emails: [doc.data().email, ...(doc.data().hoursFileEmails || [])].map(normalizeIdentityEmail).filter(Boolean), active: doc.data().accountStatus === "active" || doc.data().isActive === false })),
   };
 }
 type Context = Awaited<ReturnType<typeof loadContext>>;
@@ -170,7 +170,7 @@ async function processTracker(file: HoursFile, record: FileRecord, workbook: Exc
 
 async function processSupervisor(file: HoursFile, record: FileRecord, owner: { name: string; email: string }, workbook: ExcelJS.Workbook, context: Context, today: string): Promise<Outcome> {
   const out: Outcome = { kind: "supervisor", problem: null, review: [], seen: [], added: [], recheck: false };
-  const supervisor = owner.email ? single(context.supervisors.filter((s) => s.email === owner.email)) : null;
+  const supervisor = owner.email ? single(context.supervisors.filter((s) => s.emails.includes(owner.email))) : null;
   if (!supervisor) return { ...out, recheck: true, problem: `ملف مشرف، والبريد ${owner.email ? "غير مسجل في النظام" : "غير مكتوب في الملف"}` };
   out.supervisorId = supervisor.id;
   const from = windowStart(today);
@@ -238,6 +238,24 @@ export async function runHoursAgent(): Promise<AgentState & { busy?: boolean }> 
       await adminDb.collection(FILES).doc(id).set(data, { merge: true });
       known.set(id, { ...known.get(id)!, ...data });
     };
+    if (lockOn) {
+      // Before any reading, so slow files never use up the time. Reads only: which files the platform cannot lock itself.
+      const inTens = async (list: HoursFile[], work: (file: HoursFile, record: FileRecord) => Promise<void>) => {
+        for (let i = 0; i < list.length && Date.now() - started < BUDGET_MS; i += 10) await Promise.all(list.slice(i, i + 10).map((file) => work(file, known.get(file.id)!)));
+      };
+      const unlocked = files.filter((file) => { const record = known.get(file.id); return !!record && isHoursFile(record) && !record.ignored && !record.lockedAt; });
+      await inTens(unlocked.filter((file) => known.get(file.id)?.canLock !== true), async (file) => {
+        const canLock = await canLockFile(file).catch((checkError) => { console.error("[hours-agent] lock check failed", file.id, checkError instanceof Error ? checkError.message : checkError); return false; });
+        await update(file.id, { canLock, owner: file.owner || "" });
+      });
+      if (today >= LOCK_DAY) {
+        const context = await loadContext();
+        // Locked first and read afterwards, so nothing can be typed after the last read.
+        await inTens(unlocked.filter((file) => shouldLock(today, personOf(known.get(file.id)!, context))), async (file, record) => {
+          if (await lock(file, record, update)) await update(file.id, { recheck: true, checkedDay: "" });
+        });
+      }
+    }
     const queue = files.filter((file) => {
       const record = known.get(file.id);
       // After its last read a locked file is opened again only when the admin links it to a trainee.
@@ -261,8 +279,6 @@ export async function runHoursAgent(): Promise<AgentState & { busy?: boolean }> 
         const record = known.get(file.id) || { name: file.name };
         const ref = adminDb.collection(FILES).doc(file.id);
         try {
-          // Lock first, then read, so nothing can be typed after the last read.
-          if (lockOn && !record.lockedAt && isHoursFile(record) && shouldLock(today, personOf(record, context))) await lock(file, record, update);
           const workbook = new ExcelJS.Workbook();
           await workbook.xlsx.load(Buffer.from(await readSpreadsheet(file)) as never);
           const owner = supervisorWorkbookOwner(workbook);
@@ -282,26 +298,8 @@ export async function runHoursAgent(): Promise<AgentState & { busy?: boolean }> 
         remaining -= 1;
       }
     }
-    if (lockOn) {
-      // Known ahead of the lock day: which files the platform cannot lock itself. Reads only.
-      const unsure = files.filter((file) => { const record = known.get(file.id); return !!record && isHoursFile(record) && !record.ignored && !record.lockedAt && record.canLock !== true; });
-      for (let i = 0; i < unsure.length && Date.now() - started < BUDGET_MS; i += 10) {
-        await Promise.all(unsure.slice(i, i + 10).map(async (file) => {
-          const canLock = await canLockFile(file).catch((checkError) => { console.error("[hours-agent] lock check failed", file.id, checkError instanceof Error ? checkError.message : checkError); return false; });
-          await update(file.id, { canLock, owner: file.owner || "" });
-        }));
-      }
-    }
     if (lockOn && today >= LOCK_DAY) {
-      const context = await loadContext();
       const open = () => files.filter((file) => { const record = known.get(file.id); return !record?.ignored && record?.kind !== "other" && !record?.finalRead; });
-      for (const file of open()) {
-        if (Date.now() - started > BUDGET_MS) break;
-        const record = known.get(file.id);
-        if (!record || record.lockedAt || !isHoursFile(record) || !shouldLock(today, personOf(record, context))) continue;
-        // The next run reads it one last time.
-        if (await lock(file, record, update)) await update(file.id, { recheck: true, checkedDay: "" });
-      }
       const hourFiles = files.filter((file) => isHoursFile(known.get(file.id) || { name: "" }) && !known.get(file.id)?.ignored);
       lockCount = { locked: hourFiles.filter((file) => known.get(file.id)?.lockedAt).length, toLock: hourFiles.filter((file) => !known.get(file.id)?.lockedAt).length };
       remaining = Math.max(remaining, open().filter((file) => known.get(file.id)?.lockedAt).length);
