@@ -335,6 +335,16 @@ export async function POST(request: NextRequest) {
       });
 
       const now = new Date().toISOString();
+      // A trainee who already has a supervisor keeps their stage, targets and
+      // assignment: an hours file never reactivates a completed or paused trainee.
+      const settled = Boolean(existingData.currentSupervisorId);
+      const keepTargets = settled && existingData.license === trainee.license && Number(existingData.requiredHours) > 0;
+      const accountStatus =
+        existingData.accountStatus === "active"
+          ? "active"
+          : sendInvitations
+            ? "invited"
+            : existingData.accountStatus || "prepared";
       const requiredHours = trainee.license === "QASP-S" ? 1000 : 2000;
       const supervisionTargetHours = trainee.license === "QASP-S" ? 50 : 100;
       await traineeRef.set(
@@ -343,23 +353,22 @@ export async function POST(request: NextRequest) {
           email: trainee.email,
           phone: clean(existingData.phone, 40),
           license: trainee.license,
-          requiredHours,
-          fieldworkTargetHours: requiredHours,
-          supervisionTargetHours,
-          status: "active",
-          lifecycleStage: "active_service",
-          lifecycleStageChangedAt: new Date().toISOString(),
-          serviceAccessEnabled: true,
-          onboardingStage: null,
-          currentSupervisorId: supervisor.id,
-          assignmentStatus: "active",
+          ...(keepTargets
+            ? {}
+            : { requiredHours, fieldworkTargetHours: requiredHours, supervisionTargetHours }),
+          ...(settled
+            ? {}
+            : {
+                status: "active",
+                lifecycleStage: "active_service",
+                lifecycleStageChangedAt: now,
+                serviceAccessEnabled: true,
+                onboardingStage: null,
+                currentSupervisorId: supervisor.id,
+                assignmentStatus: "active",
+              }),
           authUid: authUser.uid,
-          accountStatus:
-            existingData.accountStatus === "active"
-              ? "active"
-              : sendInvitations
-                ? "invited"
-                : "prepared",
+          accountStatus,
           fieldworkStartDate: existingData.fieldworkStartDate || trainee.startDate,
           courseworkStartDate: existingData.courseworkStartDate || trainee.startDate,
           totalIndividualHours: Number(existingData.totalIndividualHours || 0),
@@ -378,7 +387,7 @@ export async function POST(request: NextRequest) {
       const assignmentRef = adminDb
         .collection("assignments")
         .doc(`legacy_${traineeRef.id}_${supervisor.id}`);
-      await assignmentRef.set(
+      if (!settled) await assignmentRef.set(
         {
           traineeId: traineeRef.id,
           supervisorId: supervisor.id,
@@ -505,12 +514,7 @@ export async function POST(request: NextRequest) {
         skipped: plan.skipped,
         totals,
         emailSent,
-        accountStatus:
-          existingData.accountStatus === "active"
-            ? "active"
-            : sendInvitations
-              ? "invited"
-              : "prepared",
+        accountStatus,
         inviteLink: emailSent ? undefined : inviteLink,
       });
     }
