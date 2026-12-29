@@ -19,6 +19,8 @@ const nextConfig = {
     '/api/agreements/**': ['./node_modules/@sparticuz/chromium/bin/**', './src/lib/agreements/assets/**'],
     '/api/admin/meetings': ['./node_modules/@sparticuz/chromium/bin/**', './src/lib/meetings/assets/**'],
     '/api/meetings/certificate': ['./node_modules/@sparticuz/chromium/bin/**', './src/lib/meetings/assets/**'],
+    '/api/competency/form': ['./src/lib/competency/assets/**'],
+    '/api/admin/competency': ['./src/lib/competency/assets/**'],
   },
   poweredByHeader: false,
   compress: true,

@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
   ATTESTATIONS, attemptsLabel, INTERVIEW_CHECKS, INTERVIEW_DOMAINS, INTERVIEW_ITEM_COUNT, MAX_INTERVIEWS, REVIEW_WORKING_DAYS, SCORES, TRACK_LABEL,
-  credentialValid, daysLeft, interviewsUsed, isExpired, requiredDocuments, skillList, workingDaysSince, type Assessment,
+  credentialValid, secondSignDay, daysLeft, interviewsUsed, isExpired, requiredDocuments, skillList, workingDaysSince, type Assessment,
 } from "@/lib/competency/model";
 import { ChatThread } from "@/components/messages/Chat";
 import "@/styles/competency.css";
@@ -36,21 +35,21 @@ async function call(body: Record<string, unknown>) {
 }
 
 export default function CompetencyWorkspace({ locale, supervisor, assessments, roles, evaluatorNames, slots = [], initialId }: {
-  locale: string; supervisor: any; assessments: Assessment[]; roles: { evaluator: boolean; clinical: boolean }; evaluatorNames: Record<string, string>;
+  locale: string; supervisor: any; assessments: Assessment[]; roles: { evaluator: boolean; clinical: boolean; clinicalAuto?: boolean }; evaluatorNames: Record<string, string>;
   slots?: { id: string; at: string; bookedBy: string | null }[]; initialId?: string;
 }) {
   const today = new Date().toISOString().slice(0, 10);
   const mine = assessments.filter((a) => roles.evaluator && a.evaluatorId === supervisor.id);
   const groups: { title: string; items: Assessment[]; hint: (a: Assessment) => string; late?: (a: Assessment) => boolean }[] = [
-    ...(roles.clinical ? [{ title: "بانتظار توقيعك (المشرف الإكلينيكي)", items: assessments.filter((a) => a.stage === "clinical"), hint: (a: Assessment) => `وقّع ${evaluatorNames[a.evaluatorId || ""] || "المقيّم"}` }] : []),
+    ...(roles.clinical ? [{ title: roles.clinicalAuto ? "يُضاف توقيعك تلقائيًا" : "بانتظار توقيعك (المشرف الإكلينيكي)", items: assessments.filter((a) => a.stage === "clinical"), hint: (a: Assessment) => roles.clinicalAuto ? `بتاريخ ${secondSignDay(a.verification?.evaluator?.signedAt)}` : `وقّع ${evaluatorNames[a.evaluatorId || ""] || "المقيّم"}` }] : []),
     ...(roles.evaluator ? [
       { title: "تنتظر مراجعتك", items: mine.filter((a) => a.stage === "review"), hint: (a: Assessment) => { const n = workingDaysSince(a.reviewDueFrom || today, today); return `جولة ${a.round || 1} · ${n === 0 ? "أُرسلت اليوم" : `أُرسلت قبل ${n} من أيام العمل`}`; }, late: (a: Assessment) => workingDaysSince(a.reviewDueFrom || today, today) > REVIEW_WORKING_DAYS },
       { title: "المقابلات", items: mine.filter((a) => a.stage === "interview" && !isExpired(a, today)), hint: (a: Assessment) => (a.nextInterview ? a.nextInterview.at.replace("T", " ") : "حدّد الموعد") + ` · ${interviewsUsed(a) + 1} من ${MAX_INTERVIEWS}` },
       { title: "بانتظار توقيعك", items: mine.filter((a) => a.stage === "sign"), hint: () => "اجتاز · نموذج الـ 15 ساعة" },
       { title: "عند المتدرب", items: mine.filter((a) => ["new", "upload", "fix"].includes(a.stage) && !isExpired(a, today)), hint: (a: Assessment) => a.stage === "fix" ? "يعدّل الملاحظات" : `يرفع المتطلبات · متبقي ${Math.max(0, daysLeft(a, today))} يومًا` },
-      { title: "مكتملة ومغلقة", items: mine.filter((a) => ["clinical", "done", "failed", "withdrawn"].includes(a.stage) || isExpired(a, today)), hint: (a: Assessment) => a.stage === "done" ? "اكتمل" : a.stage === "clinical" ? "عند المشرف الإكلينيكي" : a.stage === "failed" ? "انتهت المحاولات" : a.stage === "withdrawn" ? "انسحب" : "انتهت المهلة" },
+      { title: "مكتملة ومغلقة", items: mine.filter((a) => ["clinical", "send", "done", "failed", "withdrawn"].includes(a.stage) || isExpired(a, today)), hint: (a: Assessment) => a.stage === "done" ? "اكتمل" : a.stage === "clinical" ? "جاري التوقيع من المشرف" : a.stage === "send" ? "اكتمل التوقيع، عند الإدارة" : a.stage === "failed" ? "انتهت المحاولات" : a.stage === "withdrawn" ? "انسحب" : "انتهت المهلة" },
     ] : []),
-    ...(roles.clinical ? [{ title: "وقّعتها", items: assessments.filter((a) => a.stage === "done" && a.verification?.clinical?.by === supervisor.id), hint: (a: Assessment) => `اكتمل ${String(a.completedAt || "").slice(0, 10)}` }] : []),
+    ...(roles.clinical ? [{ title: "وقّعتها", items: assessments.filter((a) => ["send", "done"].includes(a.stage) && a.verification?.clinical?.by === supervisor.id), hint: (a: Assessment) => a.stage === "send" ? "عند الإدارة للإرسال" : `اكتمل ${String(a.completedAt || "").slice(0, 10)}` }] : []),
   ];
   const all = groups.flatMap((g) => g.items);
   const first = all.find((a) => a.id === initialId) || groups.find((g) => g.items.length && !g.title.startsWith("عند") && !g.title.startsWith("مكتملة") && !g.title.startsWith("وقّعتها"))?.items[0] || all[0];
@@ -87,7 +86,7 @@ export default function CompetencyWorkspace({ locale, supervisor, assessments, r
   );
 }
 
-function Detail({ a, locale, supervisor, roles, today }: { a: Assessment; locale: string; supervisor: any; roles: { evaluator: boolean; clinical: boolean }; today: string }) {
+function Detail({ a, locale, supervisor, roles, today }: { a: Assessment; locale: string; supervisor: any; roles: { evaluator: boolean; clinical: boolean; clinicalAuto?: boolean }; today: string }) {
   const isEvaluator = roles.evaluator && a.evaluatorId === supervisor.id;
   const expired = isExpired(a, today);
   return (
@@ -96,7 +95,7 @@ function Detail({ a, locale, supervisor, roles, today }: { a: Assessment; locale
         <div className="cw-top">
           <div><h2>{a.name}</h2><p>{TRACK_LABEL[a.track]}{a.intake?.employment ? ` · ${a.intake.employment === "seeking" ? "باحث عن عمل" : "موظف"}` : ""}{a.round ? ` · الجولة ${a.round}` : ""}</p></div>
           <div className="cw-tags">
-            {!["sign", "clinical", "done"].includes(a.stage) && <span className={`ca-tag ${daysLeft(a, today) <= 21 ? "is-warn" : "is-ok"}`}>{expired ? "انتهت المهلة" : `متبقي ${daysLeft(a, today)} يومًا`}</span>}
+            {!["sign", "clinical", "send", "done"].includes(a.stage) && <span className={`ca-tag ${daysLeft(a, today) <= 21 ? "is-warn" : "is-ok"}`}>{expired ? "انتهت المهلة" : `متبقي ${daysLeft(a, today)} يومًا`}</span>}
             <span className="ca-tag is-ok">المقابلات {interviewsUsed(a)} من {MAX_INTERVIEWS}</span>
           </div>
         </div>
@@ -110,9 +109,13 @@ function Detail({ a, locale, supervisor, roles, today }: { a: Assessment; locale
       {isEvaluator && a.stage === "review" && !expired && <Review a={a} />}
       {isEvaluator && a.stage === "interview" && !expired && <InterviewPanel a={a} />}
       {isEvaluator && a.stage === "sign" && <SignPanel a={a} supervisor={supervisor} today={today} />}
-      {roles.clinical && a.stage === "clinical" && <ClinicalPanel a={a} supervisor={supervisor} today={today} />}
-      {["clinical", "done"].includes(a.stage) && (isEvaluator || roles.clinical) && (
-        <section className="cw-card"><h3>نموذج الـ 15 ساعة</h3><p>{a.stage === "done" ? "موقّع من المقيّم والمشرف الإكلينيكي، ووصل المتدرب." : "وقّعه المقيّم، وبانتظار المشرف الإكلينيكي."}</p><Link className="ca-btn-sm" href={`/${locale}/competency/form/${a.id}`} target="_blank">فتح النموذج</Link></section>
+      {roles.clinical && !roles.clinicalAuto && a.stage === "clinical" && <ClinicalPanel a={a} supervisor={supervisor} today={today} />}
+      {["clinical", "send", "done"].includes(a.stage) && (isEvaluator || roles.clinical) && (
+        <section className="cw-card">
+          <h3>{a.stage === "clinical" ? "جاري التوقيع من المشرف" : a.stage === "send" ? "اكتمل التوقيع" : "اكتمل التقييم"}</h3>
+          <p>{a.stage === "clinical" ? `تم توقيع المقيّم على نموذج الـ 15 ساعة. يُضاف توقيع المشرف بتاريخ ${secondSignDay(a.verification?.evaluator?.signedAt)}، ثم ينتقل للإدارة.` : a.stage === "send" ? "النموذج موقّع من المقيّم والمشرف، والإدارة تراجعه وترسله للمتدرب." : "النموذج موقّع من المقيّم والمشرف، ووصل المتدرب."}</p>
+          <a className="ca-btn-sm" style={{ justifySelf: "start" }} href={`/api/competency/form?id=${a.id}`} target="_blank">فتح النموذج</a>
+        </section>
       )}
       {isEvaluator && ["upload", "fix", "new"].includes(a.stage) && !expired && <section className="cw-card"><h3>عند المتدرب</h3><p>{a.stage === "fix" ? "أرسلت ملاحظاتك، والمتدرب يعدّل المهارات المطلوبة. يصلك بريد عندما يرسلها." : "المتدرب يعبّي البيانات ويرفع المتطلبات. يصلك بريد عندما يرسلها للمراجعة."}</p></section>}
       {(a.interviews || []).length > 0 && (
@@ -349,7 +352,8 @@ function SignPanel({ a, supervisor, today }: { a: Assessment; supervisor: any; t
   return (
     <section className="cw-card">
       <h3>نموذج التحقق من العمل الميداني (15 ساعة)</h3>
-      <p>اجتاز {a.name} المقابلة. راجع البيانات وأشّر على الإقرارات ثم وقّع، فينتقل النموذج للمشرف الإكلينيكي للتوقيع الثاني.</p>
+      <p>اجتاز {a.name} المقابلة. راجع البيانات وأشّر على الإقرارات ثم وقّع، ويُضاف بعدها توقيع المشرف بتاريخ اليوم التالي.</p>
+      {a.returnNote && <p className="ca-notice is-bad" role="status">أعادت الإدارة النموذج للتصحيح: {a.returnNote}</p>}
       <div className="cw-signers">
         <div><b>المتدرب (كما في الجواز)</b><span dir="ltr">{a.intake?.nameEn || a.name}</span><span>الساعات: 13.5 ممارسة + 1.5 إشراف = 15</span></div>
         <Credential s={supervisor} today={today} title="أنت: المشرف متوسط المستوى" />
@@ -365,7 +369,7 @@ function SignPanel({ a, supervisor, today }: { a: Assessment; supervisor: any; t
       </fieldset>
       {!valid && <p className="ca-error">{ERRORS[supervisor.credentialExpiresAt && supervisor.credentialNumber ? "CREDENTIAL_EXPIRED" : "CREDENTIAL_MISSING"]}</p>}
       {error && <p className="ca-error" role="alert">{error}</p>}
-      <button type="button" className="ca-btn-sm is-primary" style={{ justifySelf: "start" }} disabled={busy || !valid || checks.some((c) => !c) || !period.start || !nameOk(nameEn)} onClick={sign}>{busy ? "جارٍ التوقيع…" : "توقيع وإرسال للمشرف الإكلينيكي"}</button>
+      <button type="button" className="ca-btn-sm is-primary" style={{ justifySelf: "start" }} disabled={busy || !valid || checks.some((c) => !c) || !period.start || !nameOk(nameEn)} onClick={sign}>{busy ? "جارٍ التوقيع…" : "توقيع النموذج"}</button>
     </section>
   );
 }
@@ -378,7 +382,7 @@ function ClinicalPanel({ a, supervisor, today }: { a: Assessment; supervisor: an
   const [nameEn, setNameEn] = useState(String(supervisor.nameEn || ""));
   const valid = credentialValid(supervisor.credentialExpiresAt, today) && !!supervisor.credentialNumber;
   async function sign() {
-    if (!window.confirm("التوقيع الثاني بصفتك المشرف الإكلينيكي، وإصدار النموذج للمتدرب؟")) return;
+    if (!window.confirm("التوقيع الثاني بصفتك المشرف الإكلينيكي، وإرسال النموذج للإدارة؟")) return;
     setBusy(true); setError("");
     const { ok, data } = await call({ action: "clinicalSign", id: a.id, nameEn });
     setBusy(false);
@@ -388,7 +392,7 @@ function ClinicalPanel({ a, supervisor, today }: { a: Assessment; supervisor: an
   return (
     <section className="cw-card">
       <h3>التوقيع الثاني: المشرف الإكلينيكي</h3>
-      <p>اجتاز {a.name} المقابلة، ووقّع المقيّم على النموذج. توقيعك يُصدر النموذج للمتدرب.</p>
+      <p>اجتاز {a.name} المقابلة، ووقّع المقيّم على النموذج. بعد توقيعك ينتقل النموذج للإدارة لإرساله للمتدرب.</p>
       <div className="cw-signers">
         <div><b>المقيّم (وقّع)</b><span>{ev?.name} · {ev?.credential} · رقم {ev?.number}</span><span>{ev?.signedAt.slice(0, 10)} · الفترة {a.verification?.periodStart} ← {a.verification?.periodEnd}</span></div>
         <Credential s={supervisor} today={today} title="أنت: المشرف الماجستير" />
@@ -396,7 +400,7 @@ function ClinicalPanel({ a, supervisor, today }: { a: Assessment; supervisor: an
       <NameEn value={nameEn} onChange={setNameEn} />
       {!valid && <p className="ca-error">{ERRORS[supervisor.credentialExpiresAt && supervisor.credentialNumber ? "CREDENTIAL_EXPIRED" : "CREDENTIAL_MISSING"]}</p>}
       {error && <p className="ca-error" role="alert">{error}</p>}
-      <button type="button" className="ca-btn-sm is-primary" style={{ justifySelf: "start" }} disabled={busy || !valid || !nameOk(nameEn)} onClick={sign}>{busy ? "جارٍ التوقيع…" : "توقيع وإصدار النموذج"}</button>
+      <button type="button" className="ca-btn-sm is-primary" style={{ justifySelf: "start" }} disabled={busy || !valid || !nameOk(nameEn)} onClick={sign}>{busy ? "جارٍ التوقيع…" : "توقيع النموذج"}</button>
     </section>
   );
 }

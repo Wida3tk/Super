@@ -2,7 +2,7 @@ import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  DOCUMENT_TEMPLATES, INTERVIEW_ITEM_COUNT, SKILLS, isCandidateAssessment, addMonths, afterInterview, alertsOf, applyReview, boardStage, credentialValid,
+  DOCUMENT_TEMPLATES, INTERVIEW_ITEM_COUNT, SKILLS, isCandidateAssessment, addMonths, afterInterview, alertsOf, applyReview, boardStage, credentialValid, secondSignDay,
   daysLeft, deadlineOf, isExpired, readiness, reachedInterview, requiredDocuments, workingDaysSince, type Assessment,
 } from "./model";
 
@@ -103,5 +103,17 @@ describe("consent letter templates", () => {
       expect(DOCUMENT_TEMPLATES[d.key]?.length).toBeGreaterThan(0);
       for (const t of DOCUMENT_TEMPLATES[d.key]) expect(existsSync(join(process.cwd(), "public", t.file))).toBe(true);
     }
+  });
+});
+
+describe("the second signature", () => {
+  it("is dated the day after the evaluator's signature, by Riyadh's calendar", () => {
+    expect(secondSignDay("2026-12-29T09:00:00.000Z")).toBe("2026-12-30");
+    expect(secondSignDay("2026-12-31T22:30:00.000Z")).toBe("2027-01-02");
+    expect(secondSignDay(undefined)).toBe("");
+  });
+  it("leaves the case waiting for the admin to send", () => {
+    expect(alertsOf(base({ stage: "send" }), "2026-12-31")).toEqual(["ready_to_send"]);
+    expect(boardStage(base({ stage: "send" }), "2027-12-31")).toBe("send");
   });
 });

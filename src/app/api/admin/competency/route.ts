@@ -1,4 +1,5 @@
 export const runtime = "nodejs";
+export const maxDuration = 60;
 
 import { NextRequest, NextResponse } from "next/server";
 import { adminDb } from "@/lib/firebase/admin";
@@ -9,6 +10,7 @@ import { candidateInviteLink, col, loadAssessment, log, notify, supervisorById }
 import { driveClient, syncFolderReaders } from "@/lib/competency/drive";
 import { createCandidate } from "@/lib/competency/create";
 import { linkEvaluator } from "@/lib/competency/link";
+import { sendCompletion } from "@/lib/competency/completion";
 
 const clean = (v: unknown, max = 200) => String(v ?? "").trim().slice(0, max);
 const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
@@ -98,7 +100,7 @@ export async function PATCH(req: NextRequest) {
   if (body.action === "renew") {
     const paidAt = clean(body.paidAt, 10);
     if (!isDay(paidAt) || paidAt > now.slice(0, 10)) return NextResponse.json({ error: "INVALID_DATE" }, { status: 400 });
-    if (["done", "sign", "clinical"].includes(a.stage)) return NextResponse.json({ error: "NOT_RENEWABLE" }, { status: 409 });
+    if (["done", "sign", "clinical", "send"].includes(a.stage)) return NextResponse.json({ error: "NOT_RENEWABLE" }, { status: 409 });
     // A new period: the deadline restarts and so do the 3 interviews. Accepted skills stay accepted.
     const stage = a.stage === "failed" ? "interview" : a.stage === "withdrawn" ? (a.evaluatorId ? "upload" : "new") : a.stage;
     const previous = [...((a as { previousPeriods?: unknown[] }).previousPeriods || []), { paidAt: a.paidAt, interviews: a.interviews || [], closedAt: now }];
@@ -108,6 +110,37 @@ export async function PATCH(req: NextRequest) {
     await col().doc(a.id).update({ paidAt, stage, interviews: [], nextInterview: null, previousPeriods: previous, ...(credit ? { credited: credit } : {}), updatedAt: now });
     await log(a.id, "renewed", by, { paidAt });
     await notify({ to: a.email, subject: "تجديد خدمة تقييم الكفاءة", greeting: `مرحبًا ${a.name}`, lines: [`تم تجديد الخدمة لمدة 3 أشهر جديدة، ومعها ${attemptsLabel(MAX_INTERVIEWS)} للمقابلة.`], action: { label: "فتح صفحة الخدمة", path: "/ar/competency" } });
+    return NextResponse.json({ success: true });
+  }
+
+  // The admin checked the case: the signed form and its attachments go to the candidate (or a trial copy to the admin).
+  if (body.action === "send" || body.action === "sendTrial") {
+    if (a.stage !== "send") return NextResponse.json({ error: "WRONG_STAGE" }, { status: 409 });
+    const trial = body.action === "sendTrial";
+    const result = await sendCompletion(a, by, trial ? admin.email || "" : undefined);
+    if ("error" in result) return NextResponse.json(result, { status: result.error === "EMAIL_FAILED" ? 502 : 409 });
+    return NextResponse.json({ success: true });
+  }
+
+  // The English name is the candidate's own entry; the admin corrects its spelling to match the passport.
+  if (body.action === "nameEn") {
+    if (!["sign", "clinical", "send"].includes(a.stage)) return NextResponse.json({ error: "WRONG_STAGE" }, { status: 409 });
+    const nameEn = clean(body.nameEn, 120).replace(/\s+/g, " ");
+    if (!/^[A-Za-z][A-Za-z ,.'-]{2,119}$/.test(nameEn)) return NextResponse.json({ error: "NAME_EN_REQUIRED" }, { status: 400 });
+    await col().doc(a.id).update({ "intake.nameEn": nameEn, updatedAt: now });
+    await log(a.id, "name_en_corrected", by, { previous: a.intake?.nameEn || "", nameEn });
+    return NextResponse.json({ success: true });
+  }
+
+  // Something in the form is wrong: back to the evaluator, and both signatures are taken again.
+  if (body.action === "returnToEvaluator") {
+    if (!["clinical", "send"].includes(a.stage)) return NextResponse.json({ error: "WRONG_STAGE" }, { status: 409 });
+    const note = clean(body.note, 1000);
+    if (!note) return NextResponse.json({ error: "NOTE_REQUIRED" }, { status: 400 });
+    await col().doc(a.id).update({ stage: "sign", verification: { periodStart: a.verification?.periodStart || "", periodEnd: a.verification?.periodEnd || "" }, returnNote: note, readyAt: null, updatedAt: now });
+    await log(a.id, "returned_to_evaluator", by, { note, previous: a.verification || null });
+    const evaluator = await supervisorById(a.evaluatorId);
+    await notify({ to: String(evaluator?.email || ""), subject: `نموذج الساعات يحتاج تصحيحًا: ${a.name}`, greeting: `مرحبًا ${evaluator?.name || ""}`, lines: [`أعادت الإدارة نموذج ${a.name} للتصحيح: ${note}`, "بعد التصحيح يُوقّع النموذج من جديد."], action: { label: "فتح النموذج", path: `/ar/supervisor-dashboard?section=competency&assessment=${a.id}` } });
     return NextResponse.json({ success: true });
   }
 

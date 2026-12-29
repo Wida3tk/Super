@@ -1,11 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import UiIcon from "@/components/ui/UiIcon";
 import {
-  MAX_INTERVIEWS, STAGES, attemptsLabel, TRACK_LABEL, alertsOf, boardStage, credentialValid, daysLeft, deadlineOf, interviewsUsed,
+  MAX_INTERVIEWS, STAGES, attemptsLabel, secondSignDay, signatureDay, TRACK_LABEL, alertsOf, boardStage, credentialValid, daysLeft, deadlineOf, interviewsUsed,
   isExpired, reachedInterview, readiness, skillList, type Alert, type Assessment, type Stage,
 } from "@/lib/competency/model";
 import "@/styles/competency.css";
@@ -14,7 +13,7 @@ export interface BoardEvaluator { id: string; name: string; email: string; activ
 
 const ALERT_LABEL: Record<Alert, string> = {
   link: "بانتظار الربط بمقيّم", late_review: "مراجعة متأخرة", deadline_soon: "المهلة تقترب", expired: "انتهت المهلة",
-  awaiting_evaluator_sign: "بانتظار توقيع المقيّم", awaiting_clinical: "بانتظار المشرف الإكلينيكي",
+  awaiting_evaluator_sign: "بانتظار توقيع المقيّم", awaiting_clinical: "جاري التوقيع من المشرف", ready_to_send: "أنهوا التقييم وبانتظار الإرسال",
 };
 const ERRORS: Record<string, string> = {
   INVALID_INPUT: "تحققي من الاسم والبريد وتاريخ الدفع (لا يكون في المستقبل).",
@@ -24,6 +23,12 @@ const ERRORS: Record<string, string> = {
   DRIVE_FAILED: "تعذّر تجهيز مجلد الدرايف. حاولي مجددًا بعد قليل.",
   HAS_OPEN_ASSESSMENTS: "لديه تقييمات مفتوحة. انقليها لمقيّم آخر أولًا.",
   INVALID_DATE: "تاريخ الدفع غير صحيح.",
+  WRONG_STAGE: "تغيّرت مرحلة المتدرب. حدّثي الصفحة.",
+  NOT_SIGNED: "النموذج غير مكتمل التواقيع.",
+  NAME_EN_REQUIRED: "الاسم بحروف إنجليزية كما في الجواز.",
+  NOTE_REQUIRED: "اكتبي ما يحتاج تصحيحًا.",
+  GUIDE_MISSING: "دليل التسجيل غير مرفوع، فتوقف الإرسال.",
+  EMAIL_FAILED: "لم يُرسل البريد، وبقيت الحالة بانتظار الإرسال. حاولي بعد قليل.",
   NOT_RENEWABLE: "لا يحتاج تجديدًا: اجتاز وبانتظار التوقيع أو اكتمل.",
 };
 const err = (code?: string) => (code && ERRORS[code]) || "تعذّر الحفظ. حاولي مجددًا.";
@@ -46,13 +51,13 @@ const DRIVE_PROBLEM: Record<string, string> = {
   ERROR: "تعذّر الاتصال بالدرايف.",
 };
 
-export default function CompetencyBoard({ locale, assessments, supervisors, driveUrl, drive, today }: { locale: string; assessments: Assessment[]; supervisors: BoardEvaluator[]; driveUrl: string; drive?: DriveState; today: string }) {
+export default function CompetencyBoard({ locale, assessments, supervisors, driveUrl, drive, today, initialId }: { initialId?: string; locale: string; assessments: Assessment[]; supervisors: BoardEvaluator[]; driveUrl: string; drive?: DriveState; today: string }) {
   const router = useRouter();
   const [filter, setFilter] = useState<Alert | null>(null);
   const [evaluator, setEvaluator] = useState("all");
   const [track, setTrack] = useState("all");
   const [q, setQ] = useState("");
-  const [open, setOpen] = useState<Assessment | null>(null);
+  const [open, setOpen] = useState<Assessment | null>(() => assessments.find((a) => a.id === initialId) || null);
   const [adding, setAdding] = useState(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string; link?: string } | null>(null);
 
@@ -77,7 +82,8 @@ export default function CompetencyBoard({ locale, assessments, supervisors, driv
     ["late_review", "أكثر من 5 أيام عمل", true],
     ["deadline_soon", "أقل من 3 أسابيع متبقية", true],
     ["awaiting_evaluator_sign", "اجتازوا المقابلة", false],
-    ["awaiting_clinical", clinical ? `التوقيع الثاني: ${clinical.name}` : "لم يُحدد المشرف الإكلينيكي", !clinical],
+    ["ready_to_send", "راجعي الحالة ثم أرسلي النموذج", true],
+    ["awaiting_clinical", clinical ? `يُضاف توقيع ${clinical.name.trim()} في اليوم التالي` : "لم يُحدد المشرف الإكلينيكي", !clinical],
   ];
 
   const done = (text: string, link?: string) => { setNotice({ ok: true, text, link }); setOpen(null); setAdding(false); router.refresh(); };
@@ -197,7 +203,7 @@ function Card({ a, alerts, evaluatorName, today, onOpen }: { a: Assessment; aler
   const label = a.stage === "upload" ? `${skillList(a).filter((d) => a.skills?.[d.key]?.fileId).length} من ${ready.total} مهارة مرفوعة`
     : a.stage === "fix" ? `جولة ${a.round || 1} · ${ready.pending.length} للتعديل` : a.stage === "review" ? `جولة ${a.round || 1} · ${ready.accepted} مقبولة` : "";
   const sub = a.stage === "interview" ? (a.nextInterview ? `موعد ${a.nextInterview.at.replace("T", " ")}` : "لم يُحدد موعد") + ` · مقابلة ${interviewsUsed(a) + 1} من ${MAX_INTERVIEWS}`
-    : a.stage === "done" ? `اكتمل ${String(a.completedAt || "").slice(0, 10)}` : ["sign", "clinical"].includes(a.stage) ? "اجتاز المقابلة" : dayLabel(left);
+    : a.stage === "done" ? `اكتمل ${String(a.completedAt || "").slice(0, 10)}` : a.stage === "clinical" ? `التوقيع بتاريخ ${secondSignDay(a.verification?.evaluator?.signedAt)}` : a.stage === "send" ? "اكتمل التوقيعان" : a.stage === "sign" ? "اجتاز المقابلة" : dayLabel(left);
   const flag = alerts.find((x) => x === "late_review" || x === "deadline_soon" || x === "link");
   return (
     <button type="button" className="ca-card" onClick={onOpen}>
@@ -271,6 +277,7 @@ function Detail({ a, locale, evaluators, names, today, onClose, onDone }: { a: A
     <dialog ref={dialogRef} className="ca-dialog is-wide" onCancel={cancelWith(onClose)} aria-labelledby="ca-detail-title">
       <header><h3 id="ca-detail-title">{a.name}</h3><button type="button" onClick={onClose} aria-label="إغلاق">×</button></header>
       <div className="ca-detail">
+        {["sign", "clinical", "send"].includes(a.stage) && <Completion a={a} busy={busy} act={act} />}
         <dl className="ca-facts">
           <div><dt>المرحلة</dt><dd>{expired ? "انتهت المهلة" : stageLabel(a.stage)}</dd></div>
           <div><dt>المسار</dt><dd>{TRACK_LABEL[a.track]}</dd></div>
@@ -286,7 +293,7 @@ function Detail({ a, locale, evaluators, names, today, onClose, onDone }: { a: A
           <div className="ca-history"><h4>المقابلات</h4>{(a.interviews || []).map((i, n) => <p key={n}>{n + 1}. {String(i.at || "").replace("T", " ")} · {i.result === "pass" ? "اجتياز" : i.result === "fail" ? "عدم اجتياز" : "لم يحضر"}{i.comments ? ` · ${i.comments}` : ""}</p>)}</div>
         )}
 
-        {!["done", "sign", "clinical"].includes(a.stage) && !closed && (
+        {!["done", "sign", "clinical", "send"].includes(a.stage) && !closed && (
           <div className="ca-action">
             <label>{a.evaluatorId ? "نقل إلى مقيّم آخر" : "ربط بمقيّم"}<select value={evaluatorId} onChange={(e) => setEvaluatorId(e.target.value)}><option value="">اختاري المقيّم</option>{evaluators.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
             <button type="button" className="ca-btn-sm is-primary" disabled={busy || !evaluatorId || evaluatorId === a.evaluatorId} onClick={() => act({ action: "link", evaluatorId }, a.evaluatorId ? "نُقل المتدرب للمقيّم الجديد، ووصلته صلاحية المجلد." : "رُبط المتدرب، ووصلته رسالة الدخول.")}>{a.evaluatorId ? "نقل" : "ربط وإرسال الدعوة"}</button>
@@ -298,14 +305,55 @@ function Detail({ a, locale, evaluators, names, today, onClose, onDone }: { a: A
             <button type="button" className="ca-btn-sm is-primary" disabled={busy} onClick={() => act({ action: "renew", paidAt }, "جُدّدت الخدمة 3 أشهر، ووصل المتدرب إشعار.")}>تجديد الاشتراك</button>
           </div>
         )}
-        {error && <p className="ca-error" role="alert">{error}</p>}
       </div>
       <footer>
-        {["clinical", "done"].includes(a.stage) && <Link className="ca-btn-sm" href={`/${locale}/competency/form/${a.id}`} target="_blank">نموذج الـ 15 ساعة</Link>}
-        {a.evaluatorId && !["done", "withdrawn"].includes(a.stage) && <button type="button" className="ca-btn-sm" disabled={busy} onClick={() => act({ action: "resendInvite" }, "أُرسل رابط دخول جديد للمتدرب.")}>إعادة إرسال رابط الدخول</button>}
+        {error && <p className="ca-error" role="alert" style={{ flexBasis: "100%" }}>{error}</p>}
+        {["clinical", "send", "done"].includes(a.stage) && <a className="ca-btn-sm" href={`/api/competency/form?id=${a.id}`} target="_blank">فتح نموذج الـ 15 ساعة</a>}
+        {a.evaluatorId && !["done", "withdrawn", "send"].includes(a.stage) && <button type="button" className="ca-btn-sm" disabled={busy} onClick={() => act({ action: "resendInvite" }, "أُرسل رابط دخول جديد للمتدرب.")}>إعادة إرسال رابط الدخول</button>}
         {!["done", "withdrawn"].includes(a.stage) && <button type="button" className="ca-btn-sm is-danger" disabled={busy} onClick={() => act({ action: "withdraw" }, "سُجّل انسحاب المتدرب.", `تسجيل انسحاب ${a.name}؟${reachedInterview(a) ? "\nوصل للمقابلة، فيُحسب تقييمًا للمقيّم." : ""}`)}>تسجيل انسحاب</button>}
       </footer>
     </dialog>
+  );
+}
+
+/** The admin's last check before the candidate gets the form: what was signed, by whom and when, then the send. */
+function Completion({ a, busy, act }: { a: Assessment; busy: boolean; act: (body: Record<string, unknown>, text: string, confirmText?: string) => void }) {
+  const [nameEn, setNameEn] = useState(a.intake?.nameEn || "");
+  const [note, setNote] = useState("");
+  const [returning, setReturning] = useState(false);
+  const v = a.verification || {}, ready = readiness(a), pass = (a.interviews || []).findLast((i) => i.result === "pass");
+  const signed = (s?: { name: string; credential: string; signedAt: string }) => (s ? `${s.name}، ${s.credential}، بتاريخ ${signatureDay(s.signedAt)}` : "");
+  const checks: [string, string, boolean][] = [
+    ["المهارات", `${ready.accepted} مقبولة من ${ready.total}`, ready.accepted === ready.total],
+    ["المقابلة", pass ? `اجتياز في ${String(pass.at || "").slice(0, 10)}` : "لا يوجد اجتياز مسجل", !!pass],
+    ["فترة العمل الميداني", v.periodStart && v.periodEnd ? `${v.periodStart} إلى ${v.periodEnd}` : "غير محددة", !!(v.periodStart && v.periodEnd)],
+    ["توقيع المقيّم", signed(v.evaluator) || "لم يوقّع بعد", !!v.evaluator],
+    ["توقيع المشرف", signed(v.clinical) || (a.secondSignBlockedAt ? "متوقف: اعتماد المشرف منتهٍ، حدّثي تاريخه في ملفه" : v.evaluator ? `يُضاف بتاريخ ${secondSignDay(v.evaluator.signedAt)}` : "بعد توقيع المقيّم"), !!v.clinical],
+  ];
+  return (
+    <section className="ca-complete" aria-label="مراجعة النموذج وإرساله">
+      <h4>{a.stage === "send" ? "أنهى تقييم الكفاءة: راجعي ثم أرسلي" : "حالة النموذج"}</h4>
+      <ul>{checks.map(([label, text, ok]) => <li key={label} className={ok ? "is-ok" : "is-wait"}><UiIcon name={ok ? "check" : "clock"} size={15} /><b>{label}</b><span>{text}</span></li>)}</ul>
+      <div className="ca-action">
+        <label>الاسم الإنجليزي في النموذج، كما في الجواز<input dir="ltr" value={nameEn} onChange={(e) => setNameEn(e.target.value)} /></label>
+        <button type="button" className="ca-btn-sm" disabled={busy || !nameEn.trim() || nameEn.trim() === (a.intake?.nameEn || "")} onClick={() => act({ action: "nameEn", nameEn }, "حُفظ الاسم الإنجليزي في النموذج.")}>حفظ الاسم</button>
+      </div>
+      {a.stage === "send" && (
+        <>
+          <p>يصل إلى <b dir="ltr">{a.email}</b> بريد التهنئة وخطوات التقديم، ومعه نموذج الساعات الموقّع ونموذج الخلفية الجنائية ودليل التسجيل في QABA. نسخة منه للمشرف.</p>
+          <div className="ca-send">
+            <button type="button" className="ca-btn-sm is-primary" disabled={busy || checks.some(([, , ok]) => !ok)} onClick={() => act({ action: "send" }, `وصل ${a.name} بريد الاجتياز مع النموذج والمرفقات.`, `إرسال النموذج والمرفقات إلى ${a.name}؟`)}>{busy ? "جارٍ الإرسال…" : "إرسال للمتدرب"}</button>
+            <button type="button" className="ca-btn-sm" disabled={busy} onClick={() => act({ action: "sendTrial" }, "وصلتك نسخة تجريبية على بريدك، ولم يصل المتدرب شيء.")}>نسخة تجريبية لي</button>
+          </div>
+        </>
+      )}
+      {a.stage !== "sign" && (returning ? (
+        <div className="ca-action">
+          <label>ما الذي يحتاج تصحيحًا؟<input value={note} onChange={(e) => setNote(e.target.value)} /></label>
+          <button type="button" className="ca-btn-sm is-danger" disabled={busy || !note.trim()} onClick={() => act({ action: "returnToEvaluator", note }, "عاد النموذج للمقيّم، ووصلته الملاحظة.")}>إعادة للمقيّم</button>
+        </div>
+      ) : <button type="button" className="ca-linkbtn" onClick={() => setReturning(true)}>في النموذج خطأ؟ أعيديه للمقيّم</button>)}
+    </section>
   );
 }
 
@@ -323,7 +371,7 @@ function Permissions({ supervisors, onSaved, onError }: { supervisors: BoardEval
   return (
     <section className="ca-panel" aria-label="المقيّمون والصلاحيات">
       <div className="ca-panel-head">
-        <div><h3>المقيّمون والصلاحيات</h3><p>تقييم الكفاءة صلاحية: لا يظهر القسم إلا لمن تحددينه هنا. المشرف الإكلينيكي يوقّع ثانيًا على كل النماذج.</p></div>
+        <div><h3>المقيّمون والصلاحيات</h3><p>تقييم الكفاءة صلاحية: لا يظهر القسم إلا لمن تحددينه هنا. المشرف الإكلينيكي توقيعه الثاني على كل النماذج.</p></div>
         <button type="button" className="ca-btn-sm" aria-expanded={show} onClick={() => setShow((v) => !v)}>{show ? "إخفاء" : `إدارة (${supervisors.filter((s) => s.evaluator).length} مقيّم)`}</button>
       </div>
       {show && (

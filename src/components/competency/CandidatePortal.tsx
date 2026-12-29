@@ -1,7 +1,6 @@
 "use client";
 
 import { useState } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
 import LogoutButton from "@/components/LogoutButton";
 import { ChatThread } from "@/components/messages/Chat";
@@ -16,7 +15,7 @@ const STEPS = [
   { key: "upload", label: "المتطلبات", stages: ["upload", "fix"] },
   { key: "review", label: "المراجعة", stages: ["review"] },
   { key: "interview", label: "المقابلة", stages: ["interview", "failed"] },
-  { key: "sign", label: "التوقيع", stages: ["sign", "clinical"] },
+  { key: "sign", label: "التوقيع", stages: ["sign", "clinical", "send"] },
   { key: "done", label: "النموذج", stages: ["done"] },
 ];
 const SUBMIT_ERRORS: Record<string, string> = { NOT_READY: "بقيت خانات لم تُرفع بعد.", LOCKED: "أُرسلت المتطلبات بالفعل.", INVALID_INPUT: "أكمل كل الحقول، والاسم الإنجليزي بحروف إنجليزية كما في الجواز.", EXPIRED: UPLOAD_ERRORS.EXPIRED };
@@ -85,7 +84,7 @@ export default function CandidatePortal({ locale, assessment: a, evaluatorName, 
 
       <main className="cp-main">
         <section className="cp-stats" aria-label="المهلة والمحاولات">
-          {["sign", "clinical", "done"].includes(a.stage)
+          {["sign", "clinical", "send", "done"].includes(a.stage)
             ? <div><small>المهلة</small><b>{a.stage === "done" ? "اكتمل" : "اجتزت"}</b><small>{a.stage === "done" ? `في ${String(a.completedAt || "").slice(0, 10)}` : "لا تؤثر المهلة على التوقيع"}</small></div>
             : <div><small>متبقي من المهلة</small><b>{expired ? "انتهت" : `${Math.max(0, left)} يومًا`}</b><small>تنتهي {deadlineOf(a)}</small></div>}
           <div><small>المقابلات</small><b>{attemptsLabel(MAX_INTERVIEWS - interviewsUsed(a))}</b><small>متاحة من أصل {attemptsLabel(MAX_INTERVIEWS)}</small></div>
@@ -103,12 +102,12 @@ export default function CandidatePortal({ locale, assessment: a, evaluatorName, 
         {a.stage === "interview" && !expired && (
           <Booking a={a} slots={slots} onDone={(text) => { setMsg({ ok: true, text }); router.refresh(); }} onError={(text) => setMsg({ ok: false, text })} />
         )}
-        {["sign", "clinical"].includes(a.stage) && <section className="cp-card is-ok"><h2>مبروك، اجتزت المقابلة</h2><p>نموذج التحقق من العمل الميداني (15 ساعة) قيد التوقيع من المقيّم ثم المشرف الإكلينيكي. يصلك بريد عند اكتماله.</p></section>}
+        {["sign", "clinical", "send"].includes(a.stage) && <section className="cp-card is-ok"><h2>مبروك، اجتزت المقابلة</h2><p>نموذج التحقق من العمل الميداني (15 ساعة) قيد التوقيع والمراجعة. يصلك النموذج على بريدك مع خطوات التقديم عند اكتماله.</p></section>}
         {a.stage === "done" && (
           <section className="cp-card is-ok">
             <h2>اكتمل تقييم الكفاءة</h2>
-            <p>نموذج الـ 15 ساعة موقّع من المقيّم والمشرف الإكلينيكي. أرفقه بطلبك في QABA واحتفظ بنسخة 7 سنوات.</p>
-            <Link className="cp-btn" href={`/${locale}/competency/form/${a.id}`} target="_blank">فتح النموذج وطباعته</Link>
+            <p>وصلك على بريدك نموذج الـ 15 ساعة الموقّع مع خطوات التقديم لاختبار الرخصة. أرفق النموذج بطلبك في QABA واحتفظ بنسخة 7 سنوات.</p>
+            <a className="cp-btn" href={`/api/competency/form?id=${a.id}`} target="_blank">فتح النموذج وطباعته</a>
           </section>
         )}
 

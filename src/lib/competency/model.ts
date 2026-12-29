@@ -12,15 +12,17 @@
  *   uploaded again.
  * - Interview: 25 items in 7 domains, score 1 is the highest. Pass, fail or
  *   no-show; each uses one of the 2 attempts.
- * - After a pass the evaluator signs the QABA 15-hour verification form, then
- *   the clinical supervisor (always the one marked as clinical signer).
+ * - After a pass the evaluator signs the QABA 15-hour verification form. The
+ *   clinical supervisor's signature is added by the platform, dated the next day
+ *   (program owner 2026-12-29). The admin then checks the case and sends the
+ *   form with its attachments; until then the candidate does not see it.
  * - The evaluator is credited with one assessment when the candidate passes,
  *   or when the candidate stops (attempts used up, deadline passed, withdrawn)
  *   after reaching the interview.
  */
 
 export type Track = "new" | "renewal";
-export type Stage = "new" | "upload" | "review" | "fix" | "interview" | "sign" | "clinical" | "done" | "failed" | "withdrawn";
+export type Stage = "new" | "upload" | "review" | "fix" | "interview" | "sign" | "clinical" | "send" | "done" | "failed" | "withdrawn";
 export type SkillStatus = "missing" | "uploaded" | "submitted" | "ok" | "fix";
 export type Employment = "full_time" | "part_time" | "seeking";
 
@@ -47,6 +49,15 @@ export const RESCHEDULE_HOURS = 24;
 /** Interview times are Riyadh time (UTC+3 all year), as "YYYY-MM-DDTHH:mm". */
 export const riyadhNow = (now = Date.now()) => new Date(now + 3 * 3600e3).toISOString().slice(0, 16);
 export const hoursUntil = (at: string, now = Date.now()) => (Date.parse(`${at}:00+03:00`) - now) / 3600e3;
+
+/** The calendar day of a signature in Riyadh (a stored day stays as it is). */
+export const signatureDay = (signedAt?: string) =>
+  !signedAt ? "" : signedAt.length === 10 ? signedAt : riyadhNow(Date.parse(signedAt)).slice(0, 10);
+/** The second signature is dated the day after the evaluator's. */
+export const secondSignDay = (evaluatorSignedAt?: string) => {
+  const day = signatureDay(evaluatorSignedAt);
+  return day ? new Date(Date.parse(`${day}T00:00:00Z`) + 86400000).toISOString().slice(0, 10) : "";
+};
 
 export interface SlotDef { key: string; title: string; kind: "video" | "sheet" | "document"; hint?: string }
 export interface SkillDef { n: number; key: string; title: string; sheet?: string }
@@ -127,8 +138,9 @@ export const STAGES: { key: Stage; label: string; who: string; tint: string }[] 
   { key: "fix", label: "تعديلات", who: "المتدرب: يعيد رفع المرفوض فقط", tint: "#fff4e0" },
   { key: "interview", label: "المقابلة", who: "30 دقيقة، محاولتان", tint: "#e0f2fe" },
   { key: "sign", label: "توقيع المقيّم", who: "نموذج الـ 15 ساعة", tint: "#fce7f3" },
-  { key: "clinical", label: "توقيع المشرف الإكلينيكي", who: "التوقيع الثاني", tint: "#fae8ff" },
-  { key: "done", label: "مكتمل", who: "النموذج الموقّع جاهز", tint: "#e7f7ef" },
+  { key: "clinical", label: "جاري التوقيع من المشرف", who: "يُضاف تلقائيًا في اليوم التالي", tint: "#fae8ff" },
+  { key: "send", label: "مراجعة وإرسال", who: "الإدارة: تحقق ثم إرسال", tint: "#fef3c7" },
+  { key: "done", label: "مكتمل", who: "وصل النموذج للمتدرب", tint: "#e7f7ef" },
 ];
 
 /** Interview form (نموذج تقييم الكفاءة PDF): 25 items, 7 domains. */
@@ -179,6 +191,9 @@ export interface Assessment {
   verification?: { periodStart?: string; periodEnd?: string; evaluator?: Signature; clinical?: Signature };
   credited?: { evaluatorId: string; month: string; reason: string } | null;
   completedAt?: string | null;
+  readyAt?: string;
+  secondSignBlockedAt?: string | null;
+  returnNote?: string | null;
   createdAt?: string;
 }
 
@@ -275,7 +290,7 @@ export function afterInterview(a: Assessment, result: "pass" | "fail" | "absent"
 
 /** Whether a candidate who stops now still counts for the evaluator. */
 export function reachedInterview(a: Pick<Assessment, "stage" | "interviews">) {
-  return ["interview", "sign", "clinical", "done", "failed"].includes(a.stage) || interviewsUsed(a as Assessment) > 0;
+  return ["interview", "sign", "clinical", "send", "done", "failed"].includes(a.stage) || interviewsUsed(a as Assessment) > 0;
 }
 
 export function credentialValid(expiresAt: string | undefined, today: string) {
@@ -294,7 +309,7 @@ export function workingDaysSince(from: string, today: string) {
   return n;
 }
 
-export type Alert = "link" | "late_review" | "deadline_soon" | "expired" | "awaiting_clinical" | "awaiting_evaluator_sign";
+export type Alert = "link" | "late_review" | "deadline_soon" | "expired" | "awaiting_clinical" | "awaiting_evaluator_sign" | "ready_to_send";
 export function alertsOf(a: Assessment, today: string): Alert[] {
   const out: Alert[] = [];
   if (a.stage === "new" || !a.evaluatorId) out.push("link");
@@ -303,6 +318,7 @@ export function alertsOf(a: Assessment, today: string): Alert[] {
   else if (OPEN.includes(a.stage) && daysLeft(a, today) <= 21) out.push("deadline_soon");
   if (a.stage === "sign") out.push("awaiting_evaluator_sign");
   if (a.stage === "clinical") out.push("awaiting_clinical");
+  if (a.stage === "send") out.push("ready_to_send");
   return out;
 }
 

@@ -101,6 +101,15 @@ export async function GET(request: NextRequest) {
       console.error('Meeting reminders failed:', e);
     }
 
+    // The clinical supervisor's signature, the day after the evaluator signed.
+    let secondSignatures = { signed: 0, blocked: 0 };
+    try {
+      const { runSecondSignatures } = await import('@/lib/competency/secondSign');
+      secondSignatures = await runSecondSignatures();
+    } catch (e) {
+      console.error('Competency second signatures failed:', e);
+    }
+
     // Competency videos are deleted 90 days after completion.
     let competencyVideosRemoved = 0;
     try {
@@ -110,7 +119,7 @@ export async function GET(request: NextRequest) {
       console.error('Competency cleanup failed:', e);
     }
 
-    return NextResponse.json({ success: true, remindersSent: sent, loggingRemindersSent, agreementRemindersSent, leaveRemindersSent, supervisorLeaveRemindersSent, meetingRemindersSent, competencyVideosRemoved, intakeFollowUps });
+    return NextResponse.json({ success: true, remindersSent: sent, loggingRemindersSent, agreementRemindersSent, leaveRemindersSent, supervisorLeaveRemindersSent, meetingRemindersSent, competencyVideosRemoved, secondSignatures, intakeFollowUps });
   } catch (error) {
     console.error('Reminder cron failed:', error);
     return NextResponse.json({ error: 'REMINDER_JOB_FAILED' }, { status: 500 });
