@@ -9,6 +9,8 @@ import type { ImportedHour } from "@/lib/imports/supervisorWorkbook";
 export type ExistingHour = {
   id: string; date: string; startTime?: string; endTime?: string; duration: number;
   activityType: string; format?: string | null; status: string;
+  /** The supervisor already corrected or excluded this row, so the file is no longer compared with it. */
+  answered?: boolean;
 };
 export type ReviewKind = "repeat" | "long" | "mismatch" | "overlap" | "locked" | "changed" | "same_day" | "older" | "undated" | "future" | "other_supervisor" | "untyped";
 export type ReviewItem = { key: string; kind: ReviewKind; date: string; hours: number; detail: string };
@@ -40,7 +42,12 @@ export const isWork = (type: string) => type === "direct" || type === "indirect"
 const times = (row: { startTime?: string; endTime?: string }) => row.startTime && row.endTime ? `من ${row.startTime} إلى ${row.endTime}` : "";
 export const round2 = (n: number) => Math.round(n * 100) / 100;
 
-function workKey(row: { date: string; startTime?: string; endTime?: string; activityType: string; duration: number }) {
+/** Identifies a row as it was when the supervisor confirmed it; any later change asks again. */
+export const rowPrint = (row: ExistingHour) => [row.id, row.date, row.startTime || "", row.endTime || "", round2(Number(row.duration)), row.activityType, row.format || ""].join("|");
+/** True when the supervisor confirmed exactly these rows together. */
+export const isSettled = (rows: ExistingHour[], confirmed: string[][]) => confirmed.some((prints) => rows.every((row) => prints.includes(rowPrint(row))));
+
+export function workKey(row: { date: string; startTime?: string; endTime?: string; activityType: string; duration: number }) {
   const at = span(row);
   return at ? `${row.date}|${at.start}|${at.end}|${row.activityType}` : `${row.date}|${row.duration.toFixed(2)}|${row.activityType}`;
 }
@@ -120,7 +127,7 @@ export function planSupervision(rows: ImportedHour[], existing: ExistingHour[], 
   };
   const same = (row: ImportedHour) => { const stored = byId.get(idOf(row)); return !!stored && print(stored) === print(row); };
   file.filter(same).forEach(take);
-  const missing = file.filter((row) => !same(row) && !take(row) && !options.addedBefore.has(idOf(row)));
+  const missing = file.filter((row) => !same(row) && !byId.get(idOf(row))?.answered && !take(row) && !options.addedBefore.has(idOf(row)));
 
   const add: ImportedHour[] = [];
   const review: ReviewItem[] = [];
@@ -146,29 +153,29 @@ export function planSupervision(rows: ImportedHour[], existing: ExistingHour[], 
 }
 
 /** Doubtful work hours already approved in the system, for one trainee. */
-export function auditHours(rows: ExistingHour[], today: string): ReviewItem[] {
+export function auditHours(rows: ExistingHour[], today: string, confirmed: string[][] = []): ReviewItem[] {
   const work = rows.filter((row) => isWork(row.activityType) && row.status === "approved");
   const review: ReviewItem[] = [];
   const groups = new Map<string, ExistingHour[]>();
   work.forEach((row) => { if (span(row)) groups.set(workKey(row), [...(groups.get(workKey(row)) || []), row]); });
-  for (const [key, same] of groups) if (same.length > 1)
+  for (const [key, same] of groups) if (same.length > 1 && !isSettled(same, confirmed))
     review.push({ key: `repeat_${key}_${same.length}`, kind: "repeat", date: same[0].date, hours: round2(same.slice(1).reduce((sum, row) => sum + row.duration, 0)), detail: `${times(same[0])}، مسجلة ${same.length} مرات` });
   const sessions = new Map<string, ExistingHour[]>();
   rows.filter((row) => row.activityType.startsWith("supervision_") && row.status === "approved")
     .forEach((row) => { const key = `${row.date}|${row.format || "individual"}|${row.duration.toFixed(2)}`; sessions.set(key, [...(sessions.get(key) || []), row]); });
-  for (const [key, same] of sessions) if (same.length > 1)
+  for (const [key, same] of sessions) if (same.length > 1 && !isSettled(same, confirmed))
     review.push({ key: `repeat_sup_${key}_${same.length}`, kind: "repeat", date: same[0].date, hours: round2(same.slice(1).reduce((sum, row) => sum + row.duration, 0)), detail: `إشراف ${same[0].format === "group" ? "جماعي" : "فردي"}، مسجلة ${same.length} مرات` });
   // Partial overlaps are often many for one trainee, so they are one item with a count.
   const days = new Map<string, ExistingHour[]>();
   work.forEach((row) => { if (span(row)) days.set(row.date, [...(days.get(row.date) || []), row]); });
   const clashing: string[] = [];
   for (const [date, list] of days) for (let i = 0; i < list.length; i += 1)
-    if (list.slice(i + 1).some((other) => workKey(other) !== workKey(list[i]) && overlaps(span(list[i]), span(other)))) clashing.push(date);
+    if (list.slice(i + 1).some((other) => workKey(other) !== workKey(list[i]) && overlaps(span(list[i]), span(other)) && !isSettled([list[i], other], confirmed))) clashing.push(date);
   if (clashing.length) {
     clashing.sort();
     review.push({ key: `overlaps_${clashing.length}`, kind: "overlap", date: clashing[clashing.length - 1], hours: 0, detail: `${clashing.length} جلسة تتداخل أوقاتها مع جلسة أخرى، آخرها ${clashing[clashing.length - 1]}` });
   }
-  work.filter((row) => row.duration > MAX_SESSION_HOURS).forEach((row) => review.push({ key: `long_${row.id}`, kind: "long", date: row.date, hours: round2(row.duration), detail: times(row) }));
+  work.filter((row) => row.duration > MAX_SESSION_HOURS && !isSettled([row], confirmed)).forEach((row) => review.push({ key: `long_${row.id}`, kind: "long", date: row.date, hours: round2(row.duration), detail: times(row) }));
   rows.filter((row) => row.status === "approved" && row.date > today).forEach((row) => review.push({ key: `future_${row.id}`, kind: "future", date: row.date, hours: round2(row.duration), detail: "تاريخها لم يأتِ بعد" }));
   return review.sort((a, b) => a.date.localeCompare(b.date));
 }

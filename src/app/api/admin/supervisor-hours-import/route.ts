@@ -296,6 +296,8 @@ export async function POST(request: NextRequest) {
             unchanged += 1;
             return;
           }
+          // The supervisor's own answer about this session is newer than the workbook.
+          if (managed[index].data()?.supervisorAnswer) { unchanged += 1; return; }
           const payload = {
             traineeId: traineeDoc.id,
             supervisorId,

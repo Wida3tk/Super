@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { AgentReview, AgentState } from "@/lib/hoursAgent/run";
+import type { AnswerView } from "@/lib/hourChecks/server";
 import "@/styles/satisfaction.css";
 import "@/styles/hours-agent.css";
 
@@ -11,11 +12,13 @@ type Report = {
   problems: { id: string; name: string; kind: string; problem: string }[]; trainees: { id: string; name: string }[];
   lockErrors: { name: string; error: string }[];
   canLock: number;
+  answers: AnswerView[];
 };
 const KIND: Record<AgentReview["kind"], string> = {
   repeat: "جلسة مكررة", long: "أطول من 12 ساعة", mismatch: "المدة لا تطابق الوقت", overlap: "تداخل في الأوقات", locked: "شهر مقفل",
   changed: "تغيّرت في الملف", same_day: "جلستان في يوم واحد", older: "فرق في أشهر سابقة", undated: "بلا تاريخ واضح", future: "تاريخ قادم", other_supervisor: "مشرف آخر", untyped: "بلا نوع نشاط",
 };
+const ANSWER: Record<AnswerView["action"], string> = { confirm: "أكّدها", correct: "صحّحها", exclude: "استبعدها" };
 const when = (iso?: string) => iso ? new Intl.DateTimeFormat("ar-SA-u-ca-gregory-nu-latn", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Riyadh" }).format(new Date(iso)) : "لم يعمل بعد";
 
 function LinkFile({ file, trainees, busy, act }: { file: Report["problems"][number]; trainees: Report["trainees"]; busy: boolean; act: (body: Record<string, string>) => void }) {
@@ -77,6 +80,17 @@ export default function HoursAgentAdmin({ locale }: { locale: string }) {
     setBusy(false);
   }
 
+  async function undo(id: string) {
+    setBusy(true);
+    setNote("");
+    try {
+      const r = await fetch("/api/admin/hours-agent", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ action: "undo", id }) });
+      const { error } = await r.json().catch(() => ({ error: "" }));
+      setNote(r.ok ? "أُلغي رد المشرف وعادت القيم السابقة." : error === "MONTH_LOCKED" ? "الشهر مقفل، افتحه أولًا ثم تراجع." : error === "CHANGED" ? "عُدّلت الجلسة بعد هذا الرد، فلا يمكن التراجع عنه من هنا." : "تعذّر التراجع، حاول مرة أخرى.");
+      await load();
+    } catch { setNote("تعذّر الاتصال، حاول مرة أخرى."); }
+    setBusy(false);
+  }
   async function toggleLock(on: boolean) {
     setBusy(true);
     setNote("");
@@ -149,6 +163,16 @@ export default function HoursAgentAdmin({ locale }: { locale: string }) {
             ))}</ul>
           </details>
         ))}
+      </section>
+      <section>
+        <h2>ردود المشرفين</h2>
+        <p className="ha-intro">يُعتمد رد المشرف مباشرة. التراجع يعيد القيم السابقة ويفتح السؤال للمشرف من جديد.</p>
+        {report.answers.length === 0 ? <p className="satr-empty">لم يرد أحد بعد.</p> : <div className="ha-group"><ul>{report.answers.map((answer) => (
+          <li key={answer.id}>
+            <div><b>{answer.traineeName}</b> · {ANSWER[answer.action]} {answer.supervisorName}<br />{answer.summary.replace(/-/g, "\u2011")}{answer.note && <><br />{answer.note.replace(/-/g, "\u2011")}</>}<br /><small>{when(answer.createdAt)}</small></div>
+            <button type="button" disabled={busy} onClick={() => undo(answer.id)}>تراجع</button>
+          </li>
+        ))}</ul></div>}
       </section>
       <section>
         <h2>آخر الإضافات</h2>

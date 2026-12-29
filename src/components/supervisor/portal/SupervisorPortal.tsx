@@ -15,6 +15,7 @@ import FieldworkReview from "@/components/supervisor/FieldworkReview";
 import SeatsManager from "@/components/supervisor/SeatsManager";
 import SupervisionHours, { SessionModal } from "@/components/supervisor/SupervisionHours";
 import SupervisorNotifications from "@/components/supervisor/SupervisorNotifications";
+import HourChecks from "@/components/supervisor/HourChecks";
 import ImportGaps, { type ImportGap } from "@/components/supervisor/ImportGaps";
 import TraineeSupervisionWorkspace, { type WorkspaceTab } from "@/components/supervisor/TraineeSupervisionWorkspace";
 import CompetencyWorkspace from "@/components/competency/CompetencyWorkspace";
@@ -361,7 +362,9 @@ function TodaySection({
   const now = new Date();
 
   const gapCount = importGaps.length;
+  const [checkCount, setCheckCount] = useState(0);
   const queue = isConsultant ? [] : [
+    ...(checkCount ? [{ label: "جلسات تحتاج تأكيدك", hint: "جلسات مكررة أو متداخلة أو طويلة", count: checkCount, tone: "warning", icon: "alert", onClick: () => document.getElementById("hour-checks")?.scrollIntoView({ behavior: "smooth" }) }] : []),
     ...(gapCount ? [{ label: "جلسات من ملفك تحتاج تاريخًا", hint: "استوردت الإدارة ملفك، وهذه الجلسات بلا تاريخ واضح", count: gapCount, tone: "warning", icon: "calendar", onClick: () => document.getElementById("import-gaps")?.scrollIntoView({ behavior: "smooth" }) }] : []),
     { label: "ساعات بانتظار مراجعتك", hint: pending.length ? `أقدمها منذ ${oldest === 0 ? "اليوم" : `${oldest} يوم`}` : "راجعت كل ما أُرسل", count: pending.length, tone: oldest >= 7 ? "danger" : "warning", icon: "clock", onClick: () => document.getElementById("review")?.scrollIntoView({ behavior: "smooth" }) },
     { label: "اعتراضات على جلسات سجّلتها", hint: "اعترض المتدرب على تاريخ أو مدة أو نوع الجلسة", count: disputed, tone: "danger", icon: "alert", onClick: () => showTrainees({ alert: "session_disputed", month: current.alertCounts.session_disputed ? currentMonth : previousMonth }) },
@@ -403,6 +406,8 @@ function TodaySection({
         <div className="sk-kpi"><span>ساعات المتدربين هذا الشهر</span><b>{fmt(current.totals.logged)}</b><small>منها {fmt(current.totals.approved)} معتمدة</small></div>
         <div className="sk-kpi"><span>مقابلات هذا الأسبوع</span><b>{thisWeek.length}</b><small>{upcoming.length} مقابلة قادمة إجمالًا</small></div>
       </section>
+
+      {!isConsultant && <HourChecks onCount={setCheckCount} />}
 
       {!isConsultant && !!gapCount && <ImportGaps initialGaps={importGaps} />}
 
