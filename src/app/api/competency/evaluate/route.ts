@@ -5,12 +5,11 @@ import { attemptsLabel, ATTESTATIONS, INTERVIEW_CHECKS, INTERVIEW_ITEM_COUNT, SC
 import { creditFor } from "@/lib/competency/credit";
 import { syncInterviewEvent } from "@/lib/competency/calendar";
 import { adminDb } from "@/lib/firebase/admin";
-import { actorFor, clinicalSigner, col, loadAssessment, log, notify } from "@/lib/competency/server";
+import { actorFor, boardOf, clinicalSigner, col, loadAssessment, log, notify } from "@/lib/competency/server";
+import { announceReady, signerProfile } from "@/lib/competency/secondSign";
 
 const clean = (v: unknown, max = 200) => String(v ?? "").trim().slice(0, max);
 const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
-
-const boardOf = (credential: string) => /^(QBA|QASP-S|ABAT)$/i.test(credential) ? "QABA" : /BCBA|BCaBA/i.test(credential) ? "BACB" : credential === "LBA" ? "State licensure board" : credential;
 
 /** The signer's credential comes from their profile (المشرفون › الصفحة التعريفية). */
 function signatureOf(supervisor: Record<string, any>, by: string, now: string, today: string, nameEn: string): Signature | { error: string } {
@@ -123,23 +122,27 @@ export async function POST(req: NextRequest) {
     if ("error" in sig) return NextResponse.json(sig, { status: 409 });
     const clinical = await clinicalSigner();
     if (!clinical) return NextResponse.json({ error: "NO_CLINICAL_SIGNER" }, { status: 409 });
-    await ref.update({ stage: "clinical", verification: { ...(a.verification || {}), periodStart, periodEnd, evaluator: sig }, updatedAt: now });
+    await ref.update({ stage: "clinical", verification: { ...(a.verification || {}), periodStart, periodEnd, evaluator: sig }, returnNote: null, updatedAt: now });
     await adminDb.collection("supervisors").doc(actor.id).update({ nameEn: sig.name });
     await log(a.id, "evaluator_signed", actor.email);
-    await notify({ to: clinical.email, subject: `نموذج 15 ساعة بانتظار توقيعك: ${a.name}`, greeting: `مرحباً ${clinical.name}`, lines: [`اجتاز ${a.name} تقييم الكفاءة ووقّع المقيّم ${actor.name} على النموذج. التوقيع الثاني لك.`], action: { label: "مراجعة النموذج وتوقيعه", path: `/ar/supervisor-dashboard?section=competency&assessment=${a.id}` } });
+    // The platform adds the second signature the next day; without a stored signature the supervisor signs by hand.
+    if (!(await signerProfile(clinical.id))?.auto) {
+      await notify({ to: clinical.email, subject: `نموذج 15 ساعة بانتظار توقيعك: ${a.name}`, greeting: `مرحباً ${clinical.name}`, lines: [`اجتاز ${a.name} تقييم الكفاءة ووقّع المقيّم ${actor.name} على النموذج. التوقيع الثاني لك.`], action: { label: "مراجعة النموذج وتوقيعه", path: `/ar/supervisor-dashboard?section=competency&assessment=${a.id}` } });
+    }
     return NextResponse.json({ success: true });
   }
 
   if (body.action === "clinicalSign") {
     if (actor.role !== "clinical") return NextResponse.json({ error: "CLINICAL_ONLY" }, { status: 403 });
+    if ((await signerProfile(actor.id))?.auto) return NextResponse.json({ error: "AUTOMATIC" }, { status: 409 });
     if (a.stage !== "clinical") return NextResponse.json({ error: "WRONG_STAGE" }, { status: 409 });
     const nameEn = clean(body.nameEn, 120).replace(/\s+/g, " ");
     const sig = signatureOf(actor.supervisor || {}, actor.id, now, today, nameEn);
     if ("error" in sig) return NextResponse.json(sig, { status: 409 });
-    await ref.update({ stage: "done", completedAt: now, "verification.clinical": sig, updatedAt: now });
+    await ref.update({ stage: "send", readyAt: now, "verification.clinical": sig, updatedAt: now });
     await adminDb.collection("supervisors").doc(actor.id).update({ nameEn: sig.name });
     await log(a.id, "clinical_signed", actor.email);
-    await notify({ to: a.email, subject: "نموذج الـ 15 ساعة جاهز", greeting: `مبارك ${a.name}`, lines: ["اكتمل تقييم الكفاءة، ونموذج التحقق من العمل الميداني (15 ساعة) موقّع وجاهز.", "يُحمّل النموذج من صفحة الخدمة ويُرفق بطلب QABA، مع الاحتفاظ بنسخة منه لمدة 7 سنوات."], action: { label: "فتح النموذج", path: `/ar/competency/form/${a.id}` } });
+    await announceReady(a);
     return NextResponse.json({ success: true });
   }
 

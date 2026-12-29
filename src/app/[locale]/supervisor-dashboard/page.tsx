@@ -1,5 +1,6 @@
 import { adminDb } from "@/lib/firebase/admin";
 import { COMPETENCY_COLLECTION } from "@/lib/competency/model";
+import { catchUpSecondSignatures, signerProfile } from "@/lib/competency/secondSign";
 import { getAuthenticatedSupervisor } from "@/lib/auth/serverAuth";
 import { redirect } from "next/navigation";
 import { traineeRules } from "@/lib/qaba/compliance";
@@ -136,9 +137,10 @@ export default async function SupervisorDashboardPage({ params, searchParams }: 
   const query = await searchParams;
   // Sessions from the supervisor's workbook that the admin imported without a usable date.
   // Competency assessments: only for supervisors the admin gave the permission to.
-  const competencyRoles = { evaluator: supervisor.competencyEvaluator === true, clinical: supervisor.clinicalSigner === true };
+  const competencyRoles = { evaluator: supervisor.competencyEvaluator === true, clinical: supervisor.clinicalSigner === true, clinicalAuto: supervisor.clinicalSigner === true && (await signerProfile(supervisor.id))?.auto === true };
   let competency: Record<string, unknown>[] = [];
   if (competencyRoles.evaluator || competencyRoles.clinical) {
+    await catchUpSecondSignatures();
     const [mine, waiting, signed] = await Promise.all([
       competencyRoles.evaluator ? adminDb.collection(COMPETENCY_COLLECTION).where("evaluatorId", "==", supervisor.id).get() : null,
       competencyRoles.clinical ? adminDb.collection(COMPETENCY_COLLECTION).where("stage", "==", "clinical").get() : null,

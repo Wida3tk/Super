@@ -17,6 +17,8 @@ export async function loadAssessment(id: string) {
   return snap.exists ? ({ id: snap.id, ...snap.data() } as Assessment) : null;
 }
 
+export const boardOf = (credential: string) => /^(QBA|QASP-S|ABAT)$/i.test(credential) ? "QABA" : /BCBA|BCaBA/i.test(credential) ? "BACB" : credential === "LBA" ? "State licensure board" : credential;
+
 /** The clinical supervisor (master's level) who signs second. */
 export async function clinicalSigner() {
   const snap = await adminDb.collection("supervisors").where("clinicalSigner", "==", true).limit(1).get();
@@ -45,7 +47,7 @@ export async function actorFor(a: Assessment): Promise<Actor | null> {
   const supervisor = await getAuthenticatedSupervisor();
   if (supervisor) {
     if (supervisor.competencyEvaluator === true && a.evaluatorId === supervisor.id) return { role: "evaluator", id: supervisor.id, email: supervisor.email, name: supervisor.name, supervisor };
-    if (supervisor.clinicalSigner === true && ["clinical", "done"].includes(a.stage)) return { role: "clinical", id: supervisor.id, email: supervisor.email, name: supervisor.name, supervisor };
+    if (supervisor.clinicalSigner === true && ["clinical", "send", "done"].includes(a.stage)) return { role: "clinical", id: supervisor.id, email: supervisor.email, name: supervisor.name, supervisor };
     return null;
   }
   const user = await getSessionUser();

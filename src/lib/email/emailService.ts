@@ -25,6 +25,7 @@ async function sendEmail(
   subject: string,
   html: string,
   attachments?: EmailAttachment[],
+  extra: { cc?: string; replyTo?: string } = {},
 ): Promise<void> {
   const apiKey = process.env.EMAIL_SERVICE_API_KEY;
   if (!apiKey) {
@@ -43,6 +44,8 @@ async function sendEmail(
       subject,
       html,
       ...(attachments?.length ? { attachments } : {}),
+      ...(extra.cc ? { cc: extra.cc } : {}),
+      ...(extra.replyTo ? { reply_to: extra.replyTo } : {}),
     }),
   });
   if (!res.ok) {
@@ -362,6 +365,47 @@ export function renderCompetencyEmail(data: CompetencyEmail) {
 
 export async function sendCompetencyEmail(data: CompetencyEmail): Promise<void> {
   await sendEmail(data.to, data.subject, renderCompetencyEmail(data));
+}
+
+type CompletionEmail = { name: string; supervisor: { name: string; email: string } };
+/** The program's own «passed the competency assessment» message (its Drive script, 2026-12), word for word. */
+export function renderCompetencyCompletionEmail(data: CompletionEmail) {
+  const blue = "#2E6DB4", store = "https://store.sulukera.com/ar/";
+  const a = (url: string, text: string) => `<a href="${url}" style="color:${blue};text-decoration:underline">${text}</a>`;
+  const li = (html: string) => `<li style="margin-bottom:10px">${html}</li>`;
+  return `<div dir="rtl" style="background:#f4f7fb;padding:24px 0;font-family:Tahoma,Arial,sans-serif">
+<div style="max-width:600px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #e3e9f2">
+<div style="background:${blue};padding:22px;text-align:center"><div style="color:#fff;font-size:22px;font-weight:bold">مبارك الاجتياز!</div></div>
+<div style="padding:26px 28px;color:#1F3A5F;font-size:15px;line-height:1.9;text-align:right">
+<p style="margin:0 0 6px"><b>مرحبًا ${escapeHtml(data.name)}،</b></p>
+<p style="margin:0 0 16px">أسعد الله أوقاتك بكل خير</p>
+<p>نبارك لك اجتياز <b>تقييم الكفاءة (Competency Assessment)</b>، وفالك الرخصة بإذن الله!</p>
+<p>لاستكمال متطلبات التقديم على اختبار الرخصة، نرجو منك رفع الملفات التالية على موقع البورد (QABA):</p>
+<ol style="padding-right:20px;margin:0 0 18px">
+${li(`<b>شهادة خلو السوابق:</b> يمكن استخراجها من منصة أبشر (${a("https://www.youtube.com/watch?v=SQjjgszLsaQ", "شرح فيديو للطريقة")})، أو من جهة عملك إذا كنت على رأس العمل عبر <b>نموذج الخلفية الجنائية</b> المرفق، ويُرجى تعبئته وتوقيعه من مديرك.`)}
+${li("<b>شهادة الـ 40 ساعة التدريبية.</b>")}
+${li("<b>صورة الهوية الوطنية.</b>")}
+${li("<b>نموذج الساعات (Fieldwork Verification Form)</b> موقّعاً من المشرف، وتجده مرفقاً باسمك في هذا الإيميل.")}
+</ol>
+<p style="margin-bottom:8px">بعد إرفاق جميع الملفات، يُرجى إدخال بيانات المشرف في البورد وفي خانة التوصية (Recommendation):</p>
+<div style="background:#eef4fc;border-right:4px solid ${blue};border-radius:6px;padding:12px 16px;margin-bottom:20px">اسم المشرف: <b dir="ltr">${escapeHtml(data.supervisor.name)}</b><br>البريد الإلكتروني: <b dir="ltr">${escapeHtml(data.supervisor.email)}</b></div>
+<p style="margin-bottom:6px"><b>المرفقات:</b> نموذج الساعات، نموذج الخلفية الجنائية، دليل التسجيل في موقع QABA.</p>
+<hr style="border:none;border-top:1px solid #e3e9f2;margin:22px 0">
+<p style="margin-bottom:8px"><b>للاستعداد لاختبار رخصة ABAT، مواد متوفرة لك في سلوكيرا:</b></p>
+<ul style="padding-right:20px;margin:0 0 18px">
+${li(a(`${store}aba-test/p1695048528?from=search-bar`, "اختبار تجريبي في تحليل السلوك التطبيقي"))}
+${li(a(`${store}%D8%A7%D8%AE%D8%AA%D8%A8%D8%A7%D8%B1-%D8%AA%D8%AC%D8%B1%D9%8A%D8%A8%D9%8A-%D9%84%D9%80-abat-%D8%A8%D8%A7%D9%84%D9%84%D8%BA%D8%A9-%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9/p1114152904?from=search-bar`, "الاختبار التجريبي باللغة العربية"))}
+${li(a(`${store}%D8%A7%D8%AE%D8%AA%D8%A8%D8%A7%D8%B1-%D8%AA%D8%AC%D8%B1%D9%8A%D8%A8%D9%8A-%D9%84%D9%80-abat-%D8%A8%D8%A7%D9%84%D9%84%D8%BA%D8%A9-%D8%A7%D9%84%D8%A7%D9%86%D8%AC%D9%84%D9%8A%D8%B2%D9%8A%D8%A9-abat-mock-exam/p1037435453?from=search-bar`, "الاختبار التجريبي باللغة الإنجليزية"))}
+${li(a(`${store}abatexam-preparationnote/p2136943185?from=search-bar`, "مذكرة الاستعداد لاختبار البورد – فني تحليل السلوك التطبيقي"))}
+</ul>
+<p>لأي استفسار، يسعدنا تواصلك معنا بالرد على هذا البريد.</p>
+<p style="margin-top:18px">مع أطيب التمنيات بالتوفيق في خطواتك القادمة<br><b style="color:${blue};font-size:17px">فريق سلوكيرا</b></p>
+</div></div></div>`;
+}
+
+export async function sendCompetencyCompletionEmail(data: CompletionEmail & { to: string; cc?: string; trial?: boolean; attachments: EmailAttachment[] }): Promise<void> {
+  const subject = `${data.trial ? "[تجربة] " : ""}مبارك اجتيازك تقييم الكفاءة | الخطوات التالية لاختبار رخصة ABAT – ${data.name}`;
+  await sendEmail(data.to, subject, renderCompetencyCompletionEmail(data), data.attachments, { cc: data.cc, replyTo: "care@sulukera.com" });
 }
 
 /** A supervision appointment was booked, scheduled or cancelled. */

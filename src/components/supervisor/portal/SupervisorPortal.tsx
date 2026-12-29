@@ -51,7 +51,7 @@ interface Props {
   importGaps?: ImportGap[];
   graduates?: Graduate[];
   competency?: any[];
-  competencyRoles?: { evaluator: boolean; clinical: boolean };
+  competencyRoles?: { evaluator: boolean; clinical: boolean; clinicalAuto?: boolean };
   competencySlots?: { id: string; at: string; bookedBy: string | null }[];
   evaluatorNames?: Record<string, string>;
   initialAssessmentId?: string;
@@ -131,7 +131,7 @@ export default function SupervisorPortal(props: Props) {
   const unread = props.notifications.length;
   // Waiting on this supervisor: reviews, interviews to record, and signatures.
   const competencyWaiting = (props.competency || []).filter((a: any) =>
-    (props.competencyRoles?.evaluator && a.evaluatorId === supervisor.id && ["review", "interview", "sign"].includes(a.stage)) || (props.competencyRoles?.clinical && a.stage === "clinical")).length;
+    (props.competencyRoles?.evaluator && a.evaluatorId === supervisor.id && ["review", "interview", "sign"].includes(a.stage)) || (props.competencyRoles?.clinical && !props.competencyRoles?.clinicalAuto && a.stage === "clinical")).length;
   const today = new Date().toISOString().slice(0, 10);
   const weekAhead = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
   const upcoming = bookings.filter((b) => b.date >= today && (!b.meetingStatus || b.meetingStatus === "pending"));
