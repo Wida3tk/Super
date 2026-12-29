@@ -6,8 +6,8 @@ import { sendAgreementEmail } from "@/lib/email/emailService";
 import { recordOperationalFailure } from "@/lib/operations/monitoring";
 import { certificateFileName, certificatePdf, type CertificateData } from "./certificate";
 import {
-  addDays, arabicDate, arabicTime, certificateId, certificateNumber, CERTIFICATE_HOURS, CERTIFICATES_ON_HOLD, MEETING_CERTIFICATES, MEETING_MINUTES, MEETINGS,
-  meetingStart, meetingStarted, plannedMeetings, riyadhToday, DEFAULT_TIME, type Meeting,
+  addDays, arabicDate, arabicTime, certificateId, certificateNumber, CERTIFICATE_HOURS, CERTIFICATE_TEMPLATE, certificateKind, pendingCertificates, MEETING_CERTIFICATES, MEETING_MINUTES, MEETINGS,
+  meetingStart, meetingStarted, plannedMeetings, riyadhToday, DEFAULT_TIME, type IssuedCertificate, type Meeting,
 } from "./model";
 
 export const meetingsCol = () => adminDb.collection(MEETINGS);
@@ -17,10 +17,10 @@ const asMeeting = (d: FirebaseFirestore.DocumentSnapshot) => ({ id: d.id, attend
 
 /** Supervisors invited to every meeting: active supervision accounts only (withdrawn supervisors are excluded). */
 export async function invitedSupervisors() {
-  const snap = await adminDb.collection("supervisors").select("name", "email", "isActive", "isDemo", "accountType").get();
+  const snap = await adminDb.collection("supervisors").select("name", "email", "isActive", "isDemo", "accountType", "certificateName").get();
   return snap.docs
     .filter((d) => d.data().isActive !== false && !d.data().isDemo && offersSupervision(d.data()) && String(d.data().email || "").includes("@"))
-    .map((d) => ({ id: d.id, name: String(d.data().name || ""), email: String(d.data().email).trim().toLowerCase() }))
+    .map((d) => ({ id: d.id, name: String(d.data().name || ""), email: String(d.data().email).trim().toLowerCase(), certificateName: String(d.data().certificateName || "") }))
     .sort((a, b) => a.name.localeCompare(b.name, "ar"));
 }
 const adminEmail = () => process.env.ADMIN_EMAIL?.trim().toLowerCase() || "";
@@ -32,7 +32,7 @@ export async function attachMeetLink(meeting: Meeting) {
     const start = meetingStart(meeting);
     const event = await createCalendarEvent({
       summary: meeting.title,
-      description: CERTIFICATES_ON_HOLD ? "اللقاء الشهري لمشرفي سلوكيرا." : "اللقاء الشهري لمشرفي سلوكيرا. تُصدر شهادة حضور لكل مشرف يُسجَّل حضوره.",
+      description: "اللقاء الشهري لمشرفي سلوكيرا. تُصدر شهادة حضور لكل مشرف يُسجَّل حضوره.",
       startDateTime: `${meeting.date}T${meeting.time}:00+03:00`,
       endDateTime: new Date(start.getTime() + MEETING_MINUTES * 60000).toISOString(),
       attendeeEmails: [...new Set([...people.map((p) => p.email), adminEmail()].filter(Boolean))],
@@ -112,7 +112,7 @@ export async function sendMeetingReminder(meeting: Meeting) {
     try {
       await sendAgreementEmail({
         to: person.email, subject: `تذكير: ${meeting.title}`, title: `أهلًا ${person.name}`,
-        paragraphs: [`نذكّرك بـ«${meeting.title}» ${when} بتوقيت الرياض.`, ...(CERTIFICATES_ON_HOLD ? [] : ["تصدر شهادة حضور بنصف ساعة تدريبية لكل من يُسجَّل حضوره، وتجدها في صفحة «اللقاءات الشهرية»."])],
+        paragraphs: [`نذكّرك بـ«${meeting.title}» ${when} بتوقيت الرياض.`, "تصدر شهادة حضور بنصف ساعة تدريبية لكل من يُسجَّل حضوره، وتجدها في صفحة «اللقاءات الشهرية»."],
         button: meeting.meetLink ? { label: "دخول اللقاء", url: meeting.meetLink } : { label: "اللقاءات الشهرية", url: `${appUrl()}/ar/supervisor-dashboard?section=meetings` },
       });
       sent++;
@@ -127,7 +127,7 @@ export async function sendMeetingReminder(meeting: Meeting) {
   await batch.commit();
   if (adminEmail()) await sendAgreementEmail({
     to: adminEmail(), subject: `تذكير: ${meeting.title}`, title: "تذكير اللقاء الشهري",
-    paragraphs: [`«${meeting.title}» ${when}.`, `وصل التذكير إلى ${sent} مشرفًا. سجّل الحضور من صفحة «اللقاءات الشهرية»${CERTIFICATES_ON_HOLD ? "" : "، ثم أرسل الشهادات بعد نهاية اللقاء"}.`],
+    paragraphs: [`«${meeting.title}» ${when}.`, `وصل التذكير إلى ${sent} مشرفًا. سجّل الحضور من صفحة «اللقاءات الشهرية»، ثم أرسل الشهادات بعد نهاية اللقاء.`],
     button: meeting.meetLink ? { label: "دخول اللقاء", url: meeting.meetLink } : { label: "اللقاءات الشهرية", url: `${appUrl()}/ar/admin/meetings` },
   }).catch((error) => console.error("[meetings] admin reminder:", error));
   return sent;
@@ -170,9 +170,45 @@ export async function saveAttendance(id: string, supervisorIds: string[], actor:
   return { attendees: attendees.length };
 }
 
-/** Issues and emails a certificate to each recorded attendee who has none yet; the admin runs it after the meeting. */
+/** The English details printed on the certificates: the title, who presented, and the names, which are kept for later meetings. */
+export async function saveCertificateDetails(id: string, input: { title: string; presenterId: string; names: Record<string, string> }, actor: string) {
+  const ref = meetingsCol().doc(id);
+  const current = await ref.get();
+  if (!current.exists) return "NOT_FOUND";
+  const meeting = asMeeting(current);
+  if (meeting.status !== "scheduled") return "CANCELLED";
+  if (!meeting.attendees.length) return "NO_ATTENDANCE";
+  if (input.presenterId && !meeting.attendees.includes(input.presenterId)) return "PRESENTER_ABSENT";
+  const people = new Map((await invitedSupervisors()).map((p) => [p.id, p]));
+  const now = new Date().toISOString();
+  const batch = adminDb.batch();
+  for (const [sid, name] of Object.entries(input.names)) if (people.has(sid) && meeting.attendees.includes(sid) && people.get(sid)!.certificateName !== name)
+    batch.update(adminDb.collection("supervisors").doc(sid), { certificateName: name, certificateNameUpdatedBy: actor, certificateNameUpdatedAt: now });
+  batch.update(ref, { certificateTitle: input.title, presenterId: input.presenterId, updatedAt: now });
+  await batch.commit();
+  return "OK";
+}
+
+/** The certificates of a meeting (or all of them), by meeting and supervisor. */
+export async function issuedCertificates(meetingId?: string) {
+  const snap = await (meetingId ? certificatesCol().where("meetingId", "==", meetingId) : certificatesCol()).get();
+  const out: Record<string, Record<string, IssuedCertificate & { number?: string }>> = {};
+  for (const d of snap.docs) (out[String(d.data().meetingId)] ||= {})[String(d.data().supervisorId)] = d.data();
+  return out;
+}
+
+/** The certificate as it would be sent, for the admin to check first. */
+export async function previewCertificate(id: string, supervisorId: string): Promise<CertificateData | null> {
+  const current = await meetingsCol().doc(id).get();
+  if (!current.exists) return null;
+  const meeting = asMeeting(current);
+  const name = (await invitedSupervisors()).find((p) => p.id === supervisorId)?.certificateName;
+  if (!name || !meeting.certificateTitle || !meeting.attendees.includes(supervisorId)) return null;
+  return { number: "", name, title: meeting.certificateTitle, date: meeting.date, kind: certificateKind(meeting, supervisorId) };
+}
+
+/** Issues and emails the certificates still due (see pendingCertificates); the admin runs it after the meeting. */
 export async function sendCertificates(id: string, actor: string) {
-  if (CERTIFICATES_ON_HOLD) return { error: "CERTIFICATES_ON_HOLD" as const };
   const ref = meetingsCol().doc(id);
   const current = await ref.get();
   if (!current.exists) return { error: "NOT_FOUND" as const };
@@ -180,37 +216,42 @@ export async function sendCertificates(id: string, actor: string) {
   if (meeting.status !== "scheduled") return { error: "CANCELLED" as const };
   if (!meeting.attendees.length) return { error: "NO_ATTENDANCE" as const };
   const people = new Map((await invitedSupervisors()).map((p) => [p.id, p]));
+  const existing = (await issuedCertificates(id))[id] || {};
+  const due = pendingCertificates(meeting, new Map([...people].map(([sid, p]) => [sid, p.certificateName])), existing);
+  if (!due.length) return { issued: 0, emailed: 0 };
+  const title = meeting.certificateTitle;
+  if (!title || due.some((sid) => !people.get(sid)!.certificateName)) return { error: "MISSING_DETAILS" as const };
   const now = new Date().toISOString();
-  const existing = await certificatesCol().where("meetingId", "==", id).get();
-  const byId = new Map(existing.docs.map((d) => [d.id, d.data()]));
-  let seq = existing.size;
-  const issue: { id: string; email: string; data: CertificateData }[] = [];
+  let seq = Object.keys(existing).length;
+  const issue: { id: string; email: string; person: string; again: boolean; data: CertificateData }[] = [];
   const batch = adminDb.batch();
-  for (const sid of meeting.attendees) {
-    const cid = certificateId(id, sid), prior = byId.get(cid);
-    if (prior?.status === "issued") continue;
-    const person = people.get(sid);
-    const data: CertificateData = { number: String(prior?.number || certificateNumber(meeting.date, ++seq)), supervisorName: person?.name || String(prior?.supervisorName || ""), title: meeting.title, date: meeting.date };
+  for (const sid of due) {
+    const cid = certificateId(id, sid), prior = existing[sid], person = people.get(sid)!;
+    const data: CertificateData = { number: String(prior?.number || certificateNumber(meeting.date, ++seq)), name: person.certificateName, title, date: meeting.date, kind: certificateKind(meeting, sid) };
     batch.set(certificatesCol().doc(cid), {
-      meetingId: id, supervisorId: sid, supervisorName: data.supervisorName, title: data.title, date: data.date, hours: CERTIFICATE_HOURS,
-      number: data.number, status: "issued", issuedAt: now, issuedBy: actor,
+      meetingId: id, supervisorId: sid, supervisorName: person.name, meetingTitle: meeting.title, name: data.name, title, date: data.date, kind: data.kind,
+      template: CERTIFICATE_TEMPLATE, hours: CERTIFICATE_HOURS, number: data.number, status: "issued", issuedAt: now, issuedBy: actor,
     });
     batch.set(adminDb.collection("notifications").doc(), {
       targetType: "supervisor", supervisorId: sid, type: "meeting_certificate", read: false, createdAt: now,
-      message: `صدرت شهادة حضورك: ${meeting.title}`,
+      message: `صدرت ${data.kind === "presenter" ? "شهادة تقديمك" : "شهادة حضورك"}: ${meeting.title}`,
     });
-    if (person) issue.push({ id: cid, email: person.email, data });
+    issue.push({ id: cid, email: person.email, person: person.name, again: !!prior?.emailedAt && prior.status === "issued", data });
   }
   batch.update(ref, { certificatesSentAt: now, certificatesSentBy: actor, updatedAt: now });
   await batch.commit();
 
   let emailed = 0;
   for (const item of issue) {
+    const presenter = item.data.kind === "presenter";
     try {
       const pdf = await certificatePdf(item.data);
       await sendAgreementEmail({
-        to: item.email, subject: `شهادة حضور: ${item.data.title}`, title: `أهلًا ${item.data.supervisorName}`,
-        paragraphs: [`شكرًا لحضورك «${item.data.title}» بتاريخ ${arabicDate(item.data.date)}.`, "نرفق لك شهادة الحضور، وتجدها أيضًا في صفحة «اللقاءات الشهرية»."],
+        to: item.email, subject: `${presenter ? "شهادة تقديم" : "شهادة حضور"}: ${meeting.title}`, title: `أهلًا ${item.person}`,
+        paragraphs: [
+          `${presenter ? "شكرًا لتقديمك" : "شكرًا لحضورك"} «${meeting.title}» بتاريخ ${arabicDate(item.data.date)}.`,
+          item.again ? "نرفق لك شهادتك بالقالب المعتمد، وتحل محل النسخة التي وصلتك سابقًا. وتجدها أيضًا في صفحة «اللقاءات الشهرية»." : "نرفق لك الشهادة، وتجدها أيضًا في صفحة «اللقاءات الشهرية».",
+        ],
         attachments: [{ filename: certificateFileName(item.data), content: Buffer.from(pdf).toString("base64") }],
       });
       await certificatesCol().doc(item.id).update({ emailedAt: new Date().toISOString() });

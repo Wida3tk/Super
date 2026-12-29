@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addDays, arabicDate, arabicTime, certificateNumber, firstWednesday, meetingStarted, parseMeetingPatch, plannedMeetings, riyadhToday } from "./model";
+import { addDays, arabicDate, arabicTime, CERTIFICATE_TEMPLATE, certificateNumber, englishDate, englishText, firstWednesday, meetingStarted, parseMeetingPatch, pendingCertificates, plannedMeetings, riyadhToday } from "./model";
 
 describe("meetings", () => {
   it("finds the first Wednesday", () => {
@@ -27,5 +27,25 @@ describe("meetings", () => {
     expect(parseMeetingPatch({ title: "x", date: "2026-02-30", time: "20:00" })).toBeNull();
     expect(parseMeetingPatch({ title: "x", date: "2026-12-16", time: "25:00" })).toBeNull();
     expect(parseMeetingPatch({ title: "", date: "2026-12-16", time: "20:00" })).toBeNull();
+  });
+  it("writes the certificate date and text in English only", () => {
+    expect(englishDate("2026-07-08")).toBe("08 July 2026");
+    expect(englishText("  Lama   Zarah ", 60)).toBe("Lama Zarah");
+    expect(englishText("لمى زرعة", 60)).toBeNull();
+    expect(englishText("Lama زرعة", 60)).toBeNull();
+    expect(englishText("x".repeat(61), 60)).toBeNull();
+  });
+  it("finds the certificates still to be sent", () => {
+    const m = { attendees: ["a", "b", "c", "gone"], presenterId: "b", certificateTitle: "Topic", date: "2026-12-16" };
+    const names = new Map([["a", "A One"], ["b", "B Two"], ["c", "C Three"]]);
+    const sent = (name: string, kind = "attendee") => ({ status: "issued", template: CERTIFICATE_TEMPLATE, kind, name, title: "Topic", date: "2026-12-16", emailedAt: "x" });
+    expect(pendingCertificates(m, names, {})).toEqual(["a", "b", "c"]);
+    const all = { a: sent("A One"), b: sent("B Two", "presenter"), c: sent("C Three") };
+    expect(pendingCertificates(m, names, all)).toEqual([]);
+    expect(pendingCertificates({ ...m, presenterId: "" }, names, all)).toEqual(["b"]);
+    expect(pendingCertificates({ ...m, certificateTitle: "Other" }, names, all)).toEqual(["a", "b", "c"]);
+    expect(pendingCertificates(m, names, { ...all, a: { ...sent("A One"), template: undefined } })).toEqual(["a"]); // earlier design
+    expect(pendingCertificates(m, names, { ...all, c: { ...sent("C Three"), emailedAt: undefined } })).toEqual(["c"]); // email failed
+    expect(pendingCertificates(m, names, { ...all, a: { ...sent("A One"), status: "revoked" } })).toEqual(["a"]);
   });
 });

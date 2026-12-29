@@ -1,11 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { arabicDate, arabicTime, CERTIFICATES_ON_HOLD, DEFAULT_TIME, type Meeting } from "@/lib/meetings/model";
+import { arabicDate, arabicTime, DEFAULT_TIME, pendingCertificates, type IssuedCertificate, type Meeting } from "@/lib/meetings/model";
+import MeetingCertificates from "./MeetingCertificates";
 import "@/styles/meetings.css";
 
-type Sup = { id: string; name: string };
-type Data = { meetings: (Meeting & { calendarError?: string | null; reminderSentAt?: string })[]; supervisors: Sup[]; issued: Record<string, number>; today: string; now: string };
+type Sup = { id: string; name: string; certificateName: string };
+type Data = { meetings: (Meeting & { calendarError?: string | null; reminderSentAt?: string })[]; supervisors: Sup[]; certificates: Record<string, Record<string, IssuedCertificate>>; today: string; now: string };
 
 const started = (m: Pick<Meeting, "date" | "time">) => new Date(`${m.date}T${m.time}:00+03:00`).getTime() <= Date.now();
 
@@ -16,6 +17,7 @@ export default function MeetingsAdmin() {
   const [busy, setBusy] = useState("");
   const [editing, setEditing] = useState<{ id?: string; title: string; date: string; time: string } | null>(null);
   const [open, setOpen] = useState<string>("");
+  const [certs, setCerts] = useState<string>("");
   const [marks, setMarks] = useState<Set<string>>(new Set());
   const [query, setQuery] = useState("");
 
@@ -44,13 +46,15 @@ export default function MeetingsAdmin() {
     };
   }, [data]);
 
-  const openAttendance = (m: Meeting) => { setOpen(open === m.id ? "" : m.id); setMarks(new Set(m.attendees)); setQuery(""); };
+  const openAttendance = (m: Meeting) => { setCerts(""); setOpen(open === m.id ? "" : m.id); setMarks(new Set(m.attendees)); setQuery(""); };
   if (!data) return <p className="mt-empty">جارٍ التحميل…</p>;
   const names = new Map(data.supervisors.map((s) => [s.id, s.name]));
+  const certificateNames = new Map(data.supervisors.map((s) => [s.id, s.certificateName]));
 
   const row = (m: Data["meetings"][number]) => {
     const isStarted = started(m);
-    const pending = Math.max(0, m.attendees.length - (data.issued[m.id] || 0));
+    const pending = pendingCertificates(m, certificateNames, data.certificates[m.id] || {}).length;
+    const due = m.attendees.filter((id) => names.has(id)).length;
     const shown = data.supervisors.filter((s) => !query || s.name.includes(query.trim()));
     return (
       <li key={m.id} className="mt-admin-row">
@@ -62,7 +66,7 @@ export default function MeetingsAdmin() {
             {m.meetLink ? <a href={m.meetLink} target="_blank" rel="noreferrer" className="mt-chip is-ok">رابط Meet</a> : <span className="mt-chip is-bad">{m.calendarError || "بدون رابط"}</span>}
             {m.reminderSentFor === m.date ? <span className="mt-chip is-ok">أُرسل التذكير</span> : !isStarted && <span className="mt-chip">التذكير قبلها بيوم</span>}
             {m.attendanceSavedAt && <span className="mt-chip is-ok">الحضور {m.attendees.length}</span>}
-            {m.attendanceSavedAt && !CERTIFICATES_ON_HOLD && <span className={`mt-chip ${pending ? "" : "is-ok"}`}>الشهادات {data.issued[m.id] || 0}{pending ? ` · ${pending} لم تُرسل` : ""}</span>}
+            {m.attendanceSavedAt && due > 0 && <span className={`mt-chip ${pending ? "" : "is-ok"}`}>{pending ? `${pending} شهادات لم تُرسل` : `أُرسلت الشهادات ${due}`}</span>}
           </div>
         </div>
         <div className="mt-actions">
@@ -70,11 +74,10 @@ export default function MeetingsAdmin() {
           {!isStarted && <button type="button" disabled={!!busy} onClick={() => { if (confirm(`إرسال تذكير «${m.title}» الآن لكل المشرفين؟`)) void post({ action: "remind", id: m.id }, `remind-${m.id}`); }}>{busy === `remind-${m.id}` ? "جارٍ الإرسال…" : "إرسال التذكير الآن"}</button>}
           {!m.attendanceSavedAt && <button type="button" disabled={!!busy} onClick={() => setEditing({ id: m.id, title: m.title, date: m.date, time: m.time })}>تعديل أو تأجيل</button>}
           {isStarted && <button type="button" className="is-primary" disabled={!!busy} onClick={() => openAttendance(m)}>{open === m.id ? "إغلاق الحضور" : m.attendanceSavedAt ? "تعديل الحضور" : "تسجيل الحضور"}</button>}
-          {m.attendanceSavedAt && m.attendees.length > 0 && (CERTIFICATES_ON_HOLD
-            ? <button type="button" disabled title="الشهادات موقوفة حتى اعتماد القالب">إرسال الشهادات · بانتظار القالب</button>
-            : pending > 0 && <button type="button" disabled={!!busy} onClick={() => { if (confirm(`إرسال شهادة الحضور لـ ${pending} مشرف بالبريد الآن؟`)) void post({ action: "certificates", id: m.id }, `cert-${m.id}`); }}>{busy === `cert-${m.id}` ? "جارٍ الإرسال…" : `إرسال الشهادات (${pending})`}</button>)}
+          {m.attendanceSavedAt && due > 0 && <button type="button" disabled={!!busy} onClick={() => { setOpen(""); setCerts(certs === m.id ? "" : m.id); }}>{certs === m.id ? "إغلاق الشهادات" : "الشهادات"}</button>}
           {!isStarted && <button type="button" className="is-danger" disabled={!!busy} onClick={() => { if (confirm("إلغاء هذا اللقاء؟ يُحذف من تقويم المدعوين.")) void post({ action: "cancel", id: m.id }, `cancel-${m.id}`); }}>إلغاء</button>}
         </div>
+        {certs === m.id && <MeetingCertificates meeting={m} people={data.supervisors.filter((s) => m.attendees.includes(s.id))} pending={pending} busy={busy} post={post} />}
         {open === m.id && (
           <div className="mt-attend">
             <div className="mt-attend-head">
@@ -91,7 +94,7 @@ export default function MeetingsAdmin() {
               ))}
               {m.attendees.filter((id) => !names.has(id)).map((id) => <label key={id} className="is-on"><input type="checkbox" checked={marks.has(id)} onChange={() => setMarks((old) => { const next = new Set(old); if (next.has(id)) next.delete(id); else next.add(id); return next; })} />مشرف سابق</label>)}
             </div>
-            <p className="mt-muted">الحفظ يسجّل الحضور فقط ولا يرسل شيئًا للمشرفين، ويمكنك الحفظ أكثر من مرة أثناء اللقاء كلما دخل أحد. ترسل الشهادات بعد اللقاء من زر «إرسال الشهادات».</p>
+            <p className="mt-muted">الحفظ يسجّل الحضور فقط ولا يرسل شيئًا للمشرفين، ويمكنك الحفظ أكثر من مرة أثناء اللقاء كلما دخل أحد. ترسل الشهادات بعد اللقاء من زر «الشهادات».</p>
             <button type="button" className="is-primary" disabled={!!busy} onClick={() => void post({ action: "attendance", id: m.id, supervisorIds: [...marks] }, `att-${m.id}`)}>
               {busy === `att-${m.id}` ? "جارٍ الحفظ…" : "حفظ الحضور"}
             </button>
@@ -112,7 +115,7 @@ export default function MeetingsAdmin() {
       {editing && (
         <form className="mt-card mt-form" onSubmit={(e) => { e.preventDefault(); void post({ action: editing.id ? "update" : "create", ...editing }, "save").then((ok) => ok && setEditing(null)); }}>
           <h3>{editing.id ? "تعديل اللقاء أو تأجيله" : "لقاء جديد"}</h3>
-          <label>عنوان التدريب<input required maxLength={160} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} placeholder={CERTIFICATES_ON_HOLD ? "عنوان اللقاء" : "يظهر في الشهادة"} /></label>
+          <label>عنوان اللقاء<input required maxLength={160} value={editing.title} onChange={(e) => setEditing({ ...editing, title: e.target.value })} placeholder="عنوان اللقاء" /></label>
           <label>التاريخ<input required type="date" min={data.today} value={editing.date} onChange={(e) => setEditing({ ...editing, date: e.target.value })} /></label>
           <label>الوقت<input required type="time" value={editing.time} onChange={(e) => setEditing({ ...editing, time: e.target.value })} /></label>
           <div className="mt-actions"><button type="submit" className="is-primary" disabled={!!busy}>{busy === "save" ? "جارٍ الحفظ…" : "حفظ"}</button><button type="button" onClick={() => setEditing(null)}>إلغاء</button></div>
