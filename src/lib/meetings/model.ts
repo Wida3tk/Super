@@ -8,8 +8,11 @@ export const MEETING_CERTIFICATES = "meetingCertificates";
 export const DEFAULT_TIME = "20:00";
 export const MEETING_MINUTES = 60;
 export const CERTIFICATE_HOURS = 0.5;
-/** Certificates wait for the approved template: attendance is saved without issuing or emailing them. Saving attendance again once this is false issues them. */
-export const CERTIFICATES_ON_HOLD = true;
+/** The approved design; a certificate issued on an earlier one is offered for sending again. */
+export const CERTIFICATE_TEMPLATE = 2;
+export type CertificateKind = "attendee" | "presenter";
+/** What an issued certificate says, to tell whether it still matches the meeting and the name. */
+export type IssuedCertificate = { status?: string; template?: number; kind?: string; name?: string; title?: string; date?: string; emailedAt?: string };
 
 export type MeetingStatus = "scheduled" | "cancelled";
 export type Meeting = {
@@ -24,6 +27,8 @@ export type Meeting = {
   reminderSentFor?: string; // the date the reminder was sent for; a move re-arms it
   attendanceSavedAt?: string;
   certificatesSentAt?: string;
+  certificateTitle?: string; // English, as printed on the certificate
+  presenterId?: string; // the attendee who presented; receives the presenter certificate
   createdAt: string;
   updatedAt: string;
 };
@@ -79,6 +84,30 @@ export function arabicTime(time: string) {
   const [h, m] = time.split(":").map(Number);
   const period = h < 12 ? "صباحًا" : "مساءً";
   return `${((h + 11) % 12) + 1}:${String(m).padStart(2, "0")} ${period}`;
+}
+
+const MONTHS_EN = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+/** 16 December 2026; the day keeps two digits as in the approved design. */
+export const englishDate = (day: string) => `${day.slice(8, 10)} ${MONTHS_EN[Number(day.slice(5, 7)) - 1]} ${day.slice(0, 4)}`;
+
+/** English text for the certificate, or null: its fonts have no Arabic letters. */
+export function englishText(v: unknown, max: number) {
+  const text = typeof v === "string" ? v.replace(/\s+/g, " ").trim() : "";
+  return text.length >= 2 && text.length <= max && /[A-Za-z]/.test(text) && /^[\x20-\x7E\u00C0-\u00FF\u2013\u2014\u2018\u2019\u201C\u201D]+$/.test(text) ? text : null;
+}
+export const NAME_MAX = 60;
+export const TITLE_MAX = 150;
+
+export const certificateKind = (m: Pick<Meeting, "presenterId">, supervisorId: string): CertificateKind => (m.presenterId === supervisorId ? "presenter" : "attendee");
+
+/** Attendees still to be sent a certificate: none yet, an earlier design, changed details, or an email that failed. */
+export function pendingCertificates(m: Pick<Meeting, "attendees" | "presenterId" | "certificateTitle" | "date">, names: Map<string, string>, issued: Record<string, IssuedCertificate>) {
+  return m.attendees.filter((sid) => {
+    if (!names.has(sid)) return false; // withdrawn since: nothing is sent
+    const c = issued[sid];
+    return !(c?.status === "issued" && c.template === CERTIFICATE_TEMPLATE && c.emailedAt && c.kind === certificateKind(m, sid)
+      && c.name === names.get(sid) && c.title === m.certificateTitle && c.date === m.date);
+  });
 }
 
 /** A readable number per certificate: SLK-MC-2026-12-007. */
