@@ -9,7 +9,8 @@ import { parseSupervisorWorkbook, sourceId, supervisorWorkbookOwner, type Import
 import { readTraineeTracker, type TrackerActivity } from "@/lib/imports/traineeTracker";
 import { normalizeIdentityEmail } from "@/lib/identity/normalize";
 import { riyadhToday } from "@/lib/trainee/leave";
-import { auditHours, matchByRows, planSupervision, planWork, round2, shouldLock, windowStart, AGENT_END, LOCK_DAY, type ExistingHour, type ReviewItem } from "./plan";
+import { AUDIT_ID, confirmedRows, recentAnswers, systemReview } from "@/lib/hourChecks/server";
+import { matchByRows, planSupervision, planWork, round2, shouldLock, windowStart, AGENT_END, LOCK_DAY, type ExistingHour, type ReviewItem } from "./plan";
 
 /**
  * «وكيل الساعات»: compares the Drive hour files with the system every day.
@@ -20,7 +21,6 @@ import { auditHours, matchByRows, planSupervision, planWork, round2, shouldLock,
 const FILES = "hoursAgentFiles";
 const STATE = () => adminDb.collection("hoursAgent").doc("state");
 const DISMISSED = "hoursAgentDismissed";
-const AUDIT_ID = "system-audit";
 /** Stop starting new files after this long; the rest wait for the next run. */
 const BUDGET_MS = 40_000;
 const LOCK_MS = 90_000;
@@ -78,7 +78,7 @@ async function loadContext() {
   const [trainees, supervisors, activities, approvals, snapshots, credits, reconciliations] = await Promise.all([
     adminDb.collection("trainees").select("name", "email", "lifecycleStage", "currentSupervisorId", "accountStatus").get(),
     adminDb.collection("supervisors").select("name", "email", "hoursFileEmails", "accountStatus", "isActive").get(),
-    adminDb.collection("fieldworkActivities").select("traineeId", "date", "startTime", "endTime", "duration", "activityType", "format", "status").get(),
+    adminDb.collection("fieldworkActivities").select("traineeId", "date", "startTime", "endTime", "duration", "activityType", "format", "status", "supervisorAnswer").get(),
     adminDb.collection("monthlyApprovals").select("traineeId", "month", "locked").get(),
     adminDb.collection("monthlySnapshots").select("traineeId", "month", "lockedAt").get(),
     adminDb.collection("priorSupervisionCredits").select("traineeId", "month", "status").get(),
@@ -92,7 +92,7 @@ async function loadContext() {
   for (const doc of activities.docs) {
     const d = doc.data();
     const list = hours.get(d.traineeId) || [];
-    list.push({ id: doc.id, date: String(d.date || "").slice(0, 10), startTime: d.startTime || "", endTime: d.endTime || "", duration: Number(d.duration || 0), activityType: String(d.activityType || ""), format: d.format || null, status: String(d.status || "") });
+    list.push({ id: doc.id, date: String(d.date || "").slice(0, 10), startTime: d.startTime || "", endTime: d.endTime || "", duration: Number(d.duration || 0), activityType: String(d.activityType || ""), format: d.format || null, status: String(d.status || ""), answered: !!d.supervisorAnswer });
     hours.set(d.traineeId, list);
   }
   // The same months the import batch refuses, so they are listed instead of failing the file.
@@ -269,8 +269,9 @@ export async function runHoursAgent(): Promise<AgentState & { busy?: boolean }> 
     if (queue.length || auditDue) {
       const context = await loadContext();
       if (auditDue) {
+        const confirmed = await confirmedRows();
         const review = [...context.people.values()].filter((t) => t.stage === "active_service")
-          .flatMap((t) => auditHours(context.hours.get(t.id) || [], today).map((item) => ({ ...item, key: `${t.id}_system_${item.key}`, traineeId: t.id, traineeName: t.name })));
+          .flatMap((t) => systemReview(t, context.hours.get(t.id) || [], today, confirmed.get(t.id)));
         await adminDb.collection(FILES).doc(AUDIT_ID).set({ name: "النظام", kind: "audit", review, checkedDay: today });
         auditDay = today;
       }
@@ -327,10 +328,11 @@ export async function runHoursAgent(): Promise<AgentState & { busy?: boolean }> 
 const plainId = (id: string) => !!id && !id.includes("/") && id.length <= 200;
 
 export async function agentReport() {
-  const [state, files, dismissed, gaps, trainees] = await Promise.all([
+  const [state, files, dismissed, gaps, trainees, answers] = await Promise.all([
     STATE().get(), adminDb.collection(FILES).get(), adminDb.collection(DISMISSED).get(),
     adminDb.collection("importGaps").where("status", "==", "open").select("traineeId").get(),
     adminDb.collection("trainees").select("name").get(),
+    recentAnswers(),
   ]);
   const done = new Set(dismissed.docs.map((doc) => doc.id));
   const seen = new Set<string>();
@@ -339,7 +341,7 @@ export async function agentReport() {
     return d.ignored ? [] : (d.review || []).map((item) => ({ ...item, source: d.name }));
   }).filter((item) => !done.has(hash(item.key)) && !seen.has(item.key) && seen.add(item.key));
   return {
-    state: (state.data() || {}) as AgentState, review, openGaps: gaps.size,
+    state: (state.data() || {}) as AgentState, review, answers, openGaps: gaps.size,
     problems: files.docs.map((doc) => ({ id: doc.id, ...(doc.data() as FileRecord) })).filter((f) => f.problem && !f.ignored)
       .map((f) => ({ id: f.id, name: f.name, kind: f.kind || "", problem: f.problem! })),
     lockErrors: files.docs.map((doc) => doc.data() as FileRecord).filter((f) => (f.lockError || f.canLock === false) && !f.lockedAt && !f.ignored)

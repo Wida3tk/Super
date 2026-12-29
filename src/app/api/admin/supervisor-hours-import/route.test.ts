@@ -17,7 +17,7 @@ vi.mock("@/lib/firebase/admin", () => ({
       where: () => ({ where: () => ({ get: async () => ({ docs: [{ id: "unrelated", data: () => ({ activityType: "supervision_indirect", supervisorHoursImport: { version: 1 }, date: "2025-07-01" }) }] }) }) }),
       add: mocks.write,
     }),
-    getAll: async (...refs: unknown[]) => refs.map(() => ({ exists: true })), runTransaction: mocks.write,
+    getAll: async (...refs: unknown[]) => refs.map(() => ({ exists: true, data: () => ({}) })), runTransaction: mocks.write,
   },
 }));
 import { POST } from "./route";
