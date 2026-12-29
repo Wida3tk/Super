@@ -89,10 +89,7 @@ it("recognises a tracker without an email only by a clear match", () => {
   expect(matchByRows(rows, new Map([["T1", own.slice(0, 10)]]))).toBeNull();
 });
 
-it("locks active people's files on 1 January and the rest a week later", () => {
-  expect(shouldLock("2026-12-31", { active: true })).toBe(false);
-  expect(shouldLock("2027-01-01", { active: true })).toBe(true);
-  expect(shouldLock("2027-01-01", { active: false })).toBe(false);
-  expect(shouldLock("2027-01-07", null)).toBe(false);
-  expect(shouldLock("2027-01-08", null)).toBe(true);
+it("locks every file on 1 January", () => {
+  expect(shouldLock("2026-12-31")).toBe(false);
+  expect(shouldLock("2027-01-01")).toBe(true);
 });

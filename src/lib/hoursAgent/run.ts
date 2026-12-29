@@ -10,7 +10,7 @@ import { readTraineeTracker, type TrackerActivity } from "@/lib/imports/traineeT
 import { normalizeIdentityEmail } from "@/lib/identity/normalize";
 import { riyadhToday } from "@/lib/trainee/leave";
 import { AUDIT_ID, confirmedRows, recentAnswers, systemReview } from "@/lib/hourChecks/server";
-import { matchByRows, planSupervision, planWork, round2, shouldLock, windowStart, AGENT_END, LOCK_DAY, type ExistingHour, type ReviewItem } from "./plan";
+import { matchByRows, planSupervision, planWork, round2, shouldLock, windowStart, AGENT_END, type ExistingHour, type ReviewItem } from "./plan";
 
 /**
  * «وكيل الساعات»: compares the Drive hour files with the system every day.
@@ -31,7 +31,7 @@ type FileRecord = {
   problem?: string | null; ignored?: boolean; recheck?: boolean; review?: AgentReview[]; seen?: string[];
   supervisorId?: string; owner?: string; canLock?: boolean; lockedAt?: string; lockError?: string | null; finalRead?: boolean;
 };
-type Trainee = { id: string; name: string; email: string; stage: string; supervisorId: string; active: boolean };
+type Trainee = { id: string; name: string; email: string; stage: string; supervisorId: string };
 type Added = { traineeId: string; traineeName: string; file: string; sessions: number; hours: number; kind: "work" | "supervision" };
 export type AgentState = {
   startedAt?: string; finishedAt?: string; lockedUntil?: string; auditDay?: string; error?: string | null;
@@ -54,10 +54,6 @@ async function acquire(now: number) {
 }
 
 const isHoursFile = (record: FileRecord) => record.kind === "tracker" || record.kind === "supervisor";
-/** The person who writes in the file; null when it is not known yet. */
-function personOf(record: FileRecord, context: Context) {
-  return (record.kind === "supervisor" ? context.supervisors.find((s) => s.id === record.supervisorId) : context.people.get(record.traineeId || "")) || null;
-}
 
 const manualLock = (owner?: string) => `يُقفل يدويًا من حساب المالك ${owner || ""}`.trim();
 
@@ -76,8 +72,8 @@ async function lock(file: HoursFile, record: FileRecord, update: (id: string, da
 
 async function loadContext() {
   const [trainees, supervisors, activities, approvals, snapshots, credits, reconciliations] = await Promise.all([
-    adminDb.collection("trainees").select("name", "email", "lifecycleStage", "currentSupervisorId", "accountStatus").get(),
-    adminDb.collection("supervisors").select("name", "email", "hoursFileEmails", "accountStatus", "isActive").get(),
+    adminDb.collection("trainees").select("name", "email", "lifecycleStage", "currentSupervisorId").get(),
+    adminDb.collection("supervisors").select("name", "email", "hoursFileEmails").get(),
     adminDb.collection("fieldworkActivities").select("traineeId", "date", "startTime", "endTime", "duration", "activityType", "format", "status", "supervisorAnswer").get(),
     adminDb.collection("monthlyApprovals").select("traineeId", "month", "locked").get(),
     adminDb.collection("monthlySnapshots").select("traineeId", "month", "lockedAt").get(),
@@ -86,7 +82,7 @@ async function loadContext() {
   ]);
   const people = new Map<string, Trainee>(trainees.docs.map((doc) => {
     const d = doc.data();
-    return [doc.id, { id: doc.id, name: String(d.name || ""), email: normalizeIdentityEmail(d.email), stage: String(d.lifecycleStage || ""), supervisorId: String(d.currentSupervisorId || ""), active: d.accountStatus === "active" || d.lifecycleStage === "completed" }];
+    return [doc.id, { id: doc.id, name: String(d.name || ""), email: normalizeIdentityEmail(d.email), stage: String(d.lifecycleStage || ""), supervisorId: String(d.currentSupervisorId || "") }];
   }));
   const hours = new Map<string, ExistingHour[]>();
   for (const doc of activities.docs) {
@@ -105,7 +101,7 @@ async function loadContext() {
   reconciliations.docs.map((d) => d.data()).filter((d) => d.status === "pending").forEach((d) => mark(closed, d.traineeId, String(d.candidate?.date || "").slice(0, 7)));
   return {
     people, hours, locked, closed,
-    supervisors: supervisors.docs.map((doc) => ({ id: doc.id, name: String(doc.data().name || ""), emails: [doc.data().email, ...(doc.data().hoursFileEmails || [])].map(normalizeIdentityEmail).filter(Boolean), active: doc.data().accountStatus === "active" || doc.data().isActive === false })),
+    supervisors: supervisors.docs.map((doc) => ({ id: doc.id, name: String(doc.data().name || ""), emails: [doc.data().email, ...(doc.data().hoursFileEmails || [])].map(normalizeIdentityEmail).filter(Boolean) })),
   };
 }
 type Context = Awaited<ReturnType<typeof loadContext>>;
@@ -248,10 +244,9 @@ export async function runHoursAgent(): Promise<AgentState & { busy?: boolean }> 
         const canLock = await canLockFile(file).catch((checkError) => { console.error("[hours-agent] lock check failed", file.id, checkError instanceof Error ? checkError.message : checkError); return false; });
         await update(file.id, { canLock, owner: file.owner || "" });
       });
-      if (today >= LOCK_DAY) {
-        const context = await loadContext();
+      if (shouldLock(today)) {
         // Locked first and read afterwards, so nothing can be typed after the last read.
-        await inTens(unlocked.filter((file) => shouldLock(today, personOf(known.get(file.id)!, context))), async (file, record) => {
+        await inTens(unlocked, async (file, record) => {
           if (await lock(file, record, update)) await update(file.id, { recheck: true, checkedDay: "" });
         });
       }
@@ -299,7 +294,7 @@ export async function runHoursAgent(): Promise<AgentState & { busy?: boolean }> 
         remaining -= 1;
       }
     }
-    if (lockOn && today >= LOCK_DAY) {
+    if (lockOn && shouldLock(today)) {
       const open = () => files.filter((file) => { const record = known.get(file.id); return !record?.ignored && record?.kind !== "other" && !record?.finalRead; });
       const hourFiles = files.filter((file) => isHoursFile(known.get(file.id) || { name: "" }) && !known.get(file.id)?.ignored);
       lockCount = { locked: hourFiles.filter((file) => known.get(file.id)?.lockedAt).length, toLock: hourFiles.filter((file) => !known.get(file.id)?.lockedAt).length };

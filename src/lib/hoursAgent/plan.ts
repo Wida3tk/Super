@@ -196,12 +196,8 @@ export function matchByRows(rows: TrackerActivity[], byTrainee: Map<string, Exis
 
 /** From this day hours are written on the platform only, and the Drive files become view only. */
 export const LOCK_DAY = "2027-01-01";
-/** Files of people without an active account stay open until this day. */
-export const LATE_LOCK_DAY = "2027-01-08";
 /** The agent stops for good on this day, whatever is left. */
 export const AGENT_END = "2027-01-15";
 
-export function shouldLock(today: string, person: { active: boolean } | null) {
-  if (today < LOCK_DAY) return false;
-  return today >= LATE_LOCK_DAY || !!person?.active;
-}
+/** Every hour file locks on the same day, whether or not its owner activated the account. */
+export const shouldLock = (today: string) => today >= LOCK_DAY;

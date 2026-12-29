@@ -134,7 +134,7 @@ export default function HoursAgentAdmin({ locale }: { locale: string }) {
       </div>
       {!state.stopped && <section>
         <h2>قفل ملفات الإكسل</h2>
-        <p className="ha-intro">من 1 يناير تصبح ملفات المتدربين والمشرفين للمشاهدة فقط. تُقفل المنصة كل ملف باسم الحساب المالك له، ثم يقرؤه الوكيل مرة أخيرة. ملفات من لم يفعّل حسابه تُقفل في 8 يناير، ثم يتوقف الوكيل.</p>
+        <p className="ha-intro">من 1 يناير تصبح ملفات المتدربين والمشرفين للمشاهدة فقط. تُقفل المنصة كل ملف باسم الحساب المالك له، ثم يقرؤه الوكيل مرة أخيرة. يشمل القفل من لم يفعّل حسابه أيضًا، ثم يتوقف الوكيل.</p>
         {state.locked !== undefined && <p className="ha-intro">أُقفل {state.locked} ملف، وبقي {state.toLock || 0}.</p>}
         <div className="ha-actions ha-lock">
           <b>{state.lockOn ? "القفل مجدول" : "القفل غير مفعّل"}</b>
