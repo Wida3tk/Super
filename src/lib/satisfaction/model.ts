@@ -99,3 +99,14 @@ export function averages(role: SurveyRole, answers: Pick<SurveyAnswer, "scores">
 }
 
 export const needsFollowUp = (a: Pick<SurveyAnswer, "scores">) => a.scores.overall <= LOW_SCORE;
+
+/** Share of answers giving 4 or 5 to a question, or null with no answers. */
+export function satisfiedShare(answers: Pick<SurveyAnswer, "scores">[], key: string) {
+  return answers.length ? Math.round((answers.filter((a) => a.scores[key] >= 4).length / answers.length) * 100) : null;
+}
+/** The months ending with this one, oldest first. */
+export function monthsUpTo(month: string, count: number, first = "") {
+  const out = [month];
+  while (out.length < count && previousMonth(out[0]) >= first) out.unshift(previousMonth(out[0]));
+  return out;
+}

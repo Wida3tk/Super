@@ -1,8 +1,10 @@
 import "server-only";
 
+import { unstable_cache } from "next/cache";
 import { adminDb } from "@/lib/firebase/admin";
 import { offersSupervision } from "@/lib/admin/accountType";
 import { leaveActive, riyadhToday } from "@/lib/trainee/leave";
+import { compact, parseTargets, type IndicatorData, type Targets } from "./indicators";
 import { answerId, openSurveys, startedInTime, supervisorForMonth, validateAnswer, type DueSurvey, type SurveyAnswer, type SurveyRole } from "./model";
 
 const answers = () => adminDb.collection("satisfactionSurveys");
@@ -51,29 +53,74 @@ export async function saveSurvey(role: SurveyRole, person: Person, body: { month
   });
 }
 
-/** For the administration: the month's answers and who has not answered yet. */
-export async function surveyReport(month: string, today = riyadhToday()) {
+/** For the administration: each month's answers and who has not answered yet. */
+export async function surveyReports(months: string[], today = riyadhToday()) {
   const [answersSnap, traineesSnap, supervisorsSnap, assignmentsSnap] = await Promise.all([
-    answers().where("month", "==", month).get(),
+    answers().where("month", "in", months).get(),
     adminDb.collection("trainees").get(),
     adminDb.collection("supervisors").get(),
     adminDb.collection("assignments").get(),
   ]);
-  const rows = answersSnap.docs.map((d) => d.data() as SurveyAnswer);
-  const answered = new Set(rows.map((r) => `${r.role}_${r.personId}`));
+  const all = answersSnap.docs.map((d) => d.data() as SurveyAnswer);
   const supervisors = new Map<string, Person>(supervisorsSnap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
   const assignments = new Map<string, any[]>();
   for (const d of assignmentsSnap.docs) assignments.set(d.data().traineeId, [...(assignments.get(d.data().traineeId) || []), d.data()]);
-  const trainees = traineesSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Person).filter(inService);
+  const everyone = traineesSnap.docs.map((d) => ({ id: d.id, ...d.data() }) as Person);
+  const trainees = everyone.filter(inService);
   const withTrainees = new Set(trainees.map((t) => t.currentSupervisorId));
-
-  const missingTrainees = trainees
-    .filter((t) => !answered.has(`trainee_${t.id}`) && startedInTime(startOf("trainee", t), month))
-    .map((t) => ({ id: t.id, name: String(t.name || t.id), onLeave: leaveActive(t.leave, today), supervisorId: supervisorForMonth(t.currentSupervisorId, assignments.get(t.id) || [], month) }))
-    .filter((t) => supervisors.has(t.supervisorId) && supervisors.get(t.supervisorId)!.isActive !== false);
-  const missingSupervisors = [...supervisors.values()]
-    .filter((s) => s.isActive !== false && !s.isDemo && offersSupervision(s) && withTrainees.has(s.id) && !answered.has(`supervisor_${s.id}`) && startedInTime(startOf("supervisor", s), month))
-    .map((s) => ({ id: s.id, name: String(s.name || s.id), onLeave: leaveActive(s.leave, today) }));
   const names = Object.fromEntries([...supervisors.values()].map((s) => [s.id, String(s.name || s.id)]));
-  return { rows, missingTrainees, missingSupervisors, names };
+  const current = [...supervisors.values()].filter((s) => s.isActive !== false && !s.isDemo && offersSupervision(s) && withTrainees.has(s.id));
+
+  const reports = months.map((month) => {
+    const rows = all.filter((r) => r.month === month);
+    const answered = new Set(rows.map((r) => `${r.role}_${r.personId}`));
+    const missingTrainees = trainees
+      .filter((t) => !answered.has(`trainee_${t.id}`) && startedInTime(startOf("trainee", t), month))
+      .map((t) => ({ id: t.id, name: String(t.name || t.id), onLeave: leaveActive(t.leave, today), supervisorId: supervisorForMonth(t.currentSupervisorId, assignments.get(t.id) || [], month) }))
+      .filter((t) => supervisors.has(t.supervisorId) && supervisors.get(t.supervisorId)!.isActive !== false);
+    const missingSupervisors = current
+      .filter((s) => !answered.has(`supervisor_${s.id}`) && startedInTime(startOf("supervisor", s), month))
+      .map((s) => ({ id: s.id, name: names[s.id], onLeave: leaveActive(s.leave, today) }));
+    return { month, rows, missingTrainees, missingSupervisors };
+  });
+  return { reports, names, supervisors: current.map((s) => ({ id: s.id, name: names[s.id] })), demoIds: everyone.filter((t) => t.isDemo).map((t) => t.id).sort() };
 }
+
+/** What the platform recorded in these months (oldest first), for the observed indicators. Kept ten minutes: it reads thousands of rows. */
+export const indicatorData = unstable_cache(readIndicatorData, ["satisfaction-indicators"], { revalidate: 600 });
+async function readIndicatorData(months: string[], demo: string[]): Promise<IndicatorData> {
+  const demoIds = new Set(demo);
+  const from = months[0], since = new Date(Date.parse(`${from}-01T00:00:00Z`) - 3 * 3600000).toISOString();
+  // Hours entered in these months may belong to an earlier one.
+  const [byMonth, entered, sessionsSnap, approvalsSnap, threads] = await Promise.all([
+    adminDb.collection("fieldworkActivities").where("month", "in", months).get(),
+    adminDb.collection("fieldworkActivities").where("createdAt", ">=", since).where("month", "<", from).get(),
+    adminDb.collection("sessions").where("month", "in", months).get(),
+    adminDb.collection("monthlyApprovals").where("month", "in", months).get(),
+    adminDb.collection("conversations").where("kind", "==", "st").where("updatedAt", ">=", since).get(),
+  ]);
+  const messages = await Promise.all(threads.docs.filter((d) => !demoIds.has(d.data().traineeId)).map(async (d) =>
+    (await d.ref.collection("messages").where("createdAt", ">=", since).get()).docs.map((m) => ({
+      conversation: d.id, supervisorId: String(d.data().supervisorId || ""), at: String(m.data().createdAt || ""), fromTrainee: m.data().senderRole === "trainee",
+    }))));
+  return {
+    activities: compact([...byMonth.docs, ...entered.docs].flatMap((d) => {
+      const a = d.data();
+      // Credit for supervision given elsewhere is not this supervisor's work.
+      if (a.deletedAt || a.priorCreditId || demoIds.has(a.traineeId)) return [];
+      return [{
+        traineeId: String(a.traineeId), supervisorId: String(a.supervisorId || ""), month: String(a.month || ""), type: String(a.activityType || ""),
+        hours: Number(a.duration) || 0, status: String(a.status || ""), createdAt: String(a.createdAt || ""), reviewedAt: String(a.reviewedAt || ""),
+        imported: /^(legacy|suphrs|gap)_/.test(d.id) || Boolean(a.legacyImport || a.importGap || a.hoursAgent || a.supervisorHoursImport || a.supervisorLogImport || a.sessionId),
+      }];
+    })),
+    messages: messages.flat(),
+    approvals: approvalsSnap.docs.filter((d) => d.data().supervisorApprovedAt).map((d) => ({ traineeId: String(d.data().traineeId), month: String(d.data().month) })),
+    sessions: sessionsSnap.docs.filter((d) => !d.data().deleted && !d.data().deletedAt && ["individual", "group", "absence"].includes(d.data().type))
+      .map((d) => ({ supervisorId: String(d.data().supervisorId || ""), month: String(d.data().month), absence: d.data().type === "absence" })),
+  };
+}
+
+const targetsDoc = () => adminDb.collection("settings").doc("satisfactionTargets");
+export const readTargets = async (): Promise<Targets> => parseTargets((await targetsDoc().get()).data() || {}) || {};
+export const saveTargets = (targets: Targets, by: string) => targetsDoc().set({ ...targets, updatedAt: new Date().toISOString(), updatedBy: by });
