@@ -263,7 +263,7 @@ export async function sendMessage(opened: Opened, actor: Actor, rawText: unknown
     const email = role === "admin" ? process.env.ADMIN_EMAIL : role === "trainee" ? opened.trainee?.email : role === "candidate" ? opened.assessment?.email : opened.supervisor?.email;
     if (!email) return;
     const chat = encodeURIComponent(opened.id);
-    const portal = role === "admin" ? `admin/messages?chat=${chat}` : role === "supervisor" ? `supervisor-dashboard?section=messages&chat=${chat}` : role === "candidate" ? "competency#chat" : `trainee-dashboard?tab=messages&chat=${chat}`;
+    const portal = role === "admin" ? `admin/messages?chat=${chat}` : role === "supervisor" ? `supervisor-dashboard?section=messages&chat=${chat}` : role === "candidate" ? "competency?chat=1" : `trainee-dashboard?tab=messages&chat=${chat}`;
     try {
       await sendNewMessageEmail({ to: String(email), fromName: actor.role === "admin" ? ROLE_LABEL.admin : actor.name, preview: cleaned.text, path: `/ar/${portal}` });
     } catch (error) {
