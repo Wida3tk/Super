@@ -51,7 +51,7 @@ interface Props {
   importGaps?: ImportGap[];
   graduates?: Graduate[];
   competency?: any[];
-  competencyRoles?: { evaluator: boolean; clinical: boolean; clinicalAuto?: boolean };
+  competencyRoles?: { evaluator: boolean; clinical: boolean; clinicalAuto?: boolean; phone?: string };
   competencySlots?: { id: string; at: string; bookedBy: string | null }[];
   evaluatorNames?: Record<string, string>;
   initialAssessmentId?: string;

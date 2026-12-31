@@ -8,7 +8,7 @@ import { boardOf, clinicalSigner, col, log, notify } from "./server";
  * What the second signature needs beyond the supervisor's public record. The signature image, phone
  * and personal email stay in the database: the repository is public.
  */
-export interface SignerProfile { auto?: boolean; nameEn: string; email: string; phone?: string; image?: string }
+export interface SignerProfile { auto?: boolean; nameEn?: string; email?: string; phone?: string; image?: string }
 
 export async function signerProfile(supervisorId: string): Promise<SignerProfile | null> {
   const snap = await adminDb.collection("competencySigners").doc(supervisorId).get();
@@ -41,7 +41,7 @@ export async function runSecondSignatures(): Promise<{ signed: number; blocked: 
   if (waiting.empty) return { signed: 0, blocked: 0 };
   const signer = await clinicalSigner();
   const profile = signer ? await signerProfile(signer.id) : null;
-  if (!signer || !profile?.auto) return { signed: 0, blocked: 0 };
+  if (!signer || !profile?.auto || !profile.nameEn || !profile.email) return { signed: 0, blocked: 0 };
   const today = riyadhNow().slice(0, 10);
   let signed = 0, blocked = 0;
   for (const doc of waiting.docs) {

@@ -322,12 +322,12 @@ function Completion({ a, busy, act }: { a: Assessment; busy: boolean; act: (body
   const [note, setNote] = useState("");
   const [returning, setReturning] = useState(false);
   const v = a.verification || {}, ready = readiness(a), pass = (a.interviews || []).findLast((i) => i.result === "pass");
-  const signed = (s?: { name: string; credential: string; signedAt: string }) => (s ? `${s.name}، ${s.credential}، بتاريخ ${signatureDay(s.signedAt)}` : "");
+  const signed = (s?: { name: string; credential: string; signedAt: string; phone?: string }) => (s ? `${s.name}، ${s.credential}، بتاريخ ${signatureDay(s.signedAt)}${s.phone ? "" : "، ورقم الجوال ناقص"}` : "");
   const checks: [string, string, boolean][] = [
     ["المهارات", `${ready.accepted} مقبولة من ${ready.total}`, ready.accepted === ready.total],
     ["المقابلة", pass ? `اجتياز في ${String(pass.at || "").slice(0, 10)}` : "لا يوجد اجتياز مسجل", !!pass],
     ["فترة العمل الميداني", v.periodStart && v.periodEnd ? `${v.periodStart} إلى ${v.periodEnd}` : "غير محددة", !!(v.periodStart && v.periodEnd)],
-    ["توقيع المقيّم", signed(v.evaluator) || "لم يوقّع بعد", !!v.evaluator],
+    ["توقيع المقيّم", signed(v.evaluator) || "لم يوقّع بعد", !!v.evaluator?.phone],
     ["توقيع المشرف", signed(v.clinical) || (a.secondSignBlockedAt ? "متوقف: اعتماد المشرف منتهٍ، حدّثي تاريخه في ملفه" : v.evaluator ? `يُضاف بتاريخ ${secondSignDay(v.evaluator.signedAt)}` : "بعد توقيع المقيّم"), !!v.clinical],
   ];
   return (

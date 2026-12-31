@@ -12,13 +12,13 @@ const clean = (v: unknown, max = 200) => String(v ?? "").trim().slice(0, max);
 const isDay = (v: string) => /^\d{4}-\d{2}-\d{2}$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
 
 /** The signer's credential comes from their profile (المشرفون › الصفحة التعريفية). */
-function signatureOf(supervisor: Record<string, any>, by: string, now: string, today: string, nameEn: string): Signature | { error: string } {
+function signatureOf(supervisor: Record<string, any>, by: string, now: string, today: string, nameEn: string, phone: string): Signature | { error: string } {
   // The QABA form is in English: the signer's name as on their credential.
   if (!/^[A-Za-z][A-Za-z .'-]{2,119}$/.test(nameEn)) return { error: "NAME_EN_REQUIRED" };
   const sig: Signature = {
     name: nameEn, credential: clean(supervisor.credentialType, 40), board: boardOf(clean(supervisor.credentialType, 40)),
     number: clean(supervisor.credentialNumber, 60), expiresAt: clean(supervisor.credentialExpiresAt, 10), email: clean(supervisor.email, 200),
-    phone: clean(supervisor.phone, 40), signedAt: now, by,
+    phone, signedAt: now, by,
   };
   if (!sig.credential || !sig.number || !sig.expiresAt) return { error: "CREDENTIAL_MISSING" };
   if (!credentialValid(sig.expiresAt, today)) return { error: "CREDENTIAL_EXPIRED" };
@@ -118,12 +118,16 @@ export async function POST(req: NextRequest) {
     const periodStart = clean(body.periodStart, 10), periodEnd = clean(body.periodEnd, 10);
     if (!isDay(periodStart) || !isDay(periodEnd) || periodStart > periodEnd || periodEnd > today) return NextResponse.json({ error: "INVALID_PERIOD" }, { status: 400 });
     const nameEn = clean(body.nameEn, 120).replace(/\s+/g, " ");
-    const sig = signatureOf(actor.supervisor || {}, actor.id, now, today, nameEn);
+    // The form asks for the signer's phone; it is kept apart from the public supervisor record.
+    const phone = clean(body.phone, 40).replace(/[^\d+]/g, "");
+    if (!/^\+?\d{9,15}$/.test(phone)) return NextResponse.json({ error: "PHONE_REQUIRED" }, { status: 400 });
+    const sig = signatureOf(actor.supervisor || {}, actor.id, now, today, nameEn, phone);
     if ("error" in sig) return NextResponse.json(sig, { status: 409 });
     const clinical = await clinicalSigner();
     if (!clinical) return NextResponse.json({ error: "NO_CLINICAL_SIGNER" }, { status: 409 });
     await ref.update({ stage: "clinical", verification: { ...(a.verification || {}), periodStart, periodEnd, evaluator: sig }, returnNote: null, updatedAt: now });
     await adminDb.collection("supervisors").doc(actor.id).update({ nameEn: sig.name });
+    await adminDb.collection("competencySigners").doc(actor.id).set({ phone }, { merge: true });
     await log(a.id, "evaluator_signed", actor.email);
     // The platform adds the second signature the next day; without a stored signature the supervisor signs by hand.
     if (!(await signerProfile(clinical.id))?.auto) {
@@ -137,7 +141,7 @@ export async function POST(req: NextRequest) {
     if ((await signerProfile(actor.id))?.auto) return NextResponse.json({ error: "AUTOMATIC" }, { status: 409 });
     if (a.stage !== "clinical") return NextResponse.json({ error: "WRONG_STAGE" }, { status: 409 });
     const nameEn = clean(body.nameEn, 120).replace(/\s+/g, " ");
-    const sig = signatureOf(actor.supervisor || {}, actor.id, now, today, nameEn);
+    const sig = signatureOf(actor.supervisor || {}, actor.id, now, today, nameEn, (await signerProfile(actor.id))?.phone || "");
     if ("error" in sig) return NextResponse.json(sig, { status: 409 });
     await ref.update({ stage: "send", readyAt: now, "verification.clinical": sig, updatedAt: now });
     await adminDb.collection("supervisors").doc(actor.id).update({ nameEn: sig.name });
