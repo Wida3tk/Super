@@ -137,7 +137,8 @@ export default async function SupervisorDashboardPage({ params, searchParams }: 
   const query = await searchParams;
   // Sessions from the supervisor's workbook that the admin imported without a usable date.
   // Competency assessments: only for supervisors the admin gave the permission to.
-  const competencyRoles = { evaluator: supervisor.competencyEvaluator === true, clinical: supervisor.clinicalSigner === true, clinicalAuto: supervisor.clinicalSigner === true && (await signerProfile(supervisor.id))?.auto === true };
+  const signer = supervisor.competencyEvaluator === true || supervisor.clinicalSigner === true ? await signerProfile(supervisor.id) : null;
+  const competencyRoles = { evaluator: supervisor.competencyEvaluator === true, clinical: supervisor.clinicalSigner === true, clinicalAuto: supervisor.clinicalSigner === true && signer?.auto === true, phone: signer?.phone || "" };
   let competency: Record<string, unknown>[] = [];
   if (competencyRoles.evaluator || competencyRoles.clinical) {
     await catchUpSecondSignatures();

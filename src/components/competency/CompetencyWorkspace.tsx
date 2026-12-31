@@ -22,6 +22,7 @@ const ERRORS: Record<string, string> = {
   CREDENTIAL_EXPIRED: "اعتمادك منتهٍ حسب صفحتك التعريفية. لا يمكن التوقيع حتى يُحدَّث تاريخ الانتهاء.",
   NO_CLINICAL_SIGNER: "لم تحدد الإدارة المشرف الإكلينيكي بعد.",
   WRONG_STAGE: "تغيّرت مرحلة المتدرب. حدّث الصفحة.",
+  PHONE_REQUIRED: "اكتب رقم جوالك مع رمز الدولة، بأرقام إنجليزية.",
   NAME_EN_REQUIRED: "اكتب اسمك بالإنجليزية كما في اعتمادك.",
 };
 const err = (code?: string) => (code && ERRORS[code]) || "تعذّر الحفظ. حاول مجددًا.";
@@ -35,7 +36,7 @@ async function call(body: Record<string, unknown>) {
 }
 
 export default function CompetencyWorkspace({ locale, supervisor, assessments, roles, evaluatorNames, slots = [], initialId }: {
-  locale: string; supervisor: any; assessments: Assessment[]; roles: { evaluator: boolean; clinical: boolean; clinicalAuto?: boolean }; evaluatorNames: Record<string, string>;
+  locale: string; supervisor: any; assessments: Assessment[]; roles: { evaluator: boolean; clinical: boolean; clinicalAuto?: boolean; phone?: string }; evaluatorNames: Record<string, string>;
   slots?: { id: string; at: string; bookedBy: string | null }[]; initialId?: string;
 }) {
   const today = new Date().toISOString().slice(0, 10);
@@ -86,7 +87,7 @@ export default function CompetencyWorkspace({ locale, supervisor, assessments, r
   );
 }
 
-function Detail({ a, locale, supervisor, roles, today }: { a: Assessment; locale: string; supervisor: any; roles: { evaluator: boolean; clinical: boolean; clinicalAuto?: boolean }; today: string }) {
+function Detail({ a, locale, supervisor, roles, today }: { a: Assessment; locale: string; supervisor: any; roles: { evaluator: boolean; clinical: boolean; clinicalAuto?: boolean; phone?: string }; today: string }) {
   const isEvaluator = roles.evaluator && a.evaluatorId === supervisor.id;
   const expired = isExpired(a, today);
   return (
@@ -108,7 +109,7 @@ function Detail({ a, locale, supervisor, roles, today }: { a: Assessment; locale
 
       {isEvaluator && a.stage === "review" && !expired && <Review a={a} />}
       {isEvaluator && a.stage === "interview" && !expired && <InterviewPanel a={a} />}
-      {isEvaluator && a.stage === "sign" && <SignPanel a={a} supervisor={supervisor} today={today} />}
+      {isEvaluator && a.stage === "sign" && <SignPanel phone={roles.phone || ""} a={a} supervisor={supervisor} today={today} />}
       {roles.clinical && !roles.clinicalAuto && a.stage === "clinical" && <ClinicalPanel a={a} supervisor={supervisor} today={today} />}
       {["clinical", "send", "done"].includes(a.stage) && (isEvaluator || roles.clinical) && (
         <section className="cw-card">
@@ -333,8 +334,9 @@ function NameEn({ value, onChange }: { value: string; onChange: (v: string) => v
 }
 const nameOk = (v: string) => /^[A-Za-z][A-Za-z .'-]{2,}$/.test(v.trim());
 
-function SignPanel({ a, supervisor, today }: { a: Assessment; supervisor: any; today: string }) {
+function SignPanel({ a, supervisor, today, phone: savedPhone }: { phone: string; a: Assessment; supervisor: any; today: string }) {
   const router = useRouter();
+  const [phone, setPhone] = useState(savedPhone);
   const [period, setPeriod] = useState({ start: a.verification?.periodStart || "", end: a.verification?.periodEnd || today });
   const [checks, setChecks] = useState<boolean[]>(ATTESTATIONS.map(() => false));
   const [nameEn, setNameEn] = useState(String(supervisor.nameEn || ""));
@@ -344,7 +346,7 @@ function SignPanel({ a, supervisor, today }: { a: Assessment; supervisor: any; t
   async function sign() {
     if (!window.confirm("التوقيع الإلكتروني على نموذج التحقق من العمل الميداني باسمك وبيانات اعتمادك؟")) return;
     setBusy(true); setError("");
-    const { ok, data } = await call({ action: "sign", id: a.id, periodStart: period.start, periodEnd: period.end, attestations: checks, nameEn });
+    const { ok, data } = await call({ action: "sign", id: a.id, periodStart: period.start, periodEnd: period.end, attestations: checks, nameEn, phone });
     setBusy(false);
     if (!ok) return setError(err(data.error));
     router.refresh();
@@ -363,13 +365,14 @@ function SignPanel({ a, supervisor, today }: { a: Assessment; supervisor: any; t
         <label>نهاية الفترة<input type="date" max={today} value={period.end} onChange={(e) => setPeriod({ ...period, end: e.target.value })} /></label>
       </div>
       <NameEn value={nameEn} onChange={setNameEn} />
+      <div className="cw-fields"><label>رقم جوالك مع رمز الدولة، يظهر في نموذج QABA<input type="tel" dir="ltr" value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="+9665XXXXXXXX" /></label></div>
       <fieldset className="cw-attest" dir="ltr">
         <legend>Supervisor attestations</legend>
         {ATTESTATIONS.map((t, i) => <label key={t}><input type="checkbox" checked={checks[i]} onChange={(e) => setChecks(checks.map((c, k) => (k === i ? e.target.checked : c)))} />{t}</label>)}
       </fieldset>
       {!valid && <p className="ca-error">{ERRORS[supervisor.credentialExpiresAt && supervisor.credentialNumber ? "CREDENTIAL_EXPIRED" : "CREDENTIAL_MISSING"]}</p>}
       {error && <p className="ca-error" role="alert">{error}</p>}
-      <button type="button" className="ca-btn-sm is-primary" style={{ justifySelf: "start" }} disabled={busy || !valid || checks.some((c) => !c) || !period.start || !nameOk(nameEn)} onClick={sign}>{busy ? "جارٍ التوقيع…" : "توقيع النموذج"}</button>
+      <button type="button" className="ca-btn-sm is-primary" style={{ justifySelf: "start" }} disabled={busy || !valid || checks.some((c) => !c) || !period.start || !nameOk(nameEn) || phone.replace(/\D/g, "").length < 9} onClick={sign}>{busy ? "جارٍ التوقيع…" : "توقيع النموذج"}</button>
     </section>
   );
 }
