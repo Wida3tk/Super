@@ -166,7 +166,9 @@ async function processTracker(file: HoursFile, record: FileRecord, workbook: Exc
 
 async function processSupervisor(file: HoursFile, record: FileRecord, owner: { name: string; email: string }, workbook: ExcelJS.Workbook, context: Context, today: string): Promise<Outcome> {
   const out: Outcome = { kind: "supervisor", problem: null, review: [], seen: [], added: [], recheck: false };
-  const supervisor = owner.email ? single(context.supervisors.filter((s) => s.emails.includes(owner.email))) : null;
+  // Some files have the supervisor's name but no email: then only one exact name match counts.
+  const plain = (name: string) => name.replace(/\s+/g, " ").trim();
+  const supervisor = single(context.supervisors.filter((s) => (owner.email ? s.emails.includes(owner.email) : !!plain(owner.name) && plain(s.name) === plain(owner.name))));
   if (!supervisor) return { ...out, recheck: true, problem: `ملف مشرف، والبريد ${owner.email ? "غير مسجل في النظام" : "غير مكتوب في الملف"}` };
   out.supervisorId = supervisor.id;
   const from = windowStart(today);
@@ -199,7 +201,9 @@ async function processSupervisor(file: HoursFile, record: FileRecord, owner: { n
       out.added.push({ traineeId: trainee.id, traineeName: trainee.name, file: file.name, kind: "supervision", sessions: plan.add.length, hours: round2(plan.add.reduce((sum, row) => sum + row.duration, 0)) });
     }
     push(plan.review);
-    push(sheet.dateIssues.filter((issue) => (issue.expectedMonth || issue.date.slice(0, 7)) >= from.slice(0, 7)).map((issue) => ({
+    push(sheet.dateIssues.filter((issue) => (issue.expectedMonth || issue.date.slice(0, 7)) >= from.slice(0, 7)
+      // A current date typed under an old month.
+      || (issue.date >= from && issue.date <= today)).map((issue) => ({
       key: `undated_${hash([file.id, issue.sheet, issue.cell, issue.raw || ""].join("|"))}`, kind: "undated" as const, date: issue.suggestion || "",
       hours: round2((issue.individual || 0) + (issue.group || 0)), detail: `جلسة إشراف في الخلية ${issue.cell}، تاريخها ${issue.raw ? `مكتوب ${issue.raw}` : "فارغ"}`,
     })));
