@@ -368,39 +368,55 @@ export async function sendCompetencyEmail(data: CompetencyEmail): Promise<void> 
 }
 
 type CompletionEmail = { name: string; supervisor: { name: string; email: string } };
-/** The program's own «passed the competency assessment» message (its Drive script, 2026-12), word for word. */
+/**
+ * «Passed the competency assessment»: the approved design (program owner 2026-12-31). Tables and inline
+ * styles, as email needs. Plex loads where the mail app allows web fonts; Gmail shows Tahoma or Arial.
+ */
 export function renderCompetencyCompletionEmail(data: CompletionEmail) {
-  const blue = "#2E6DB4", store = "https://store.sulukera.com/ar/";
-  const a = (url: string, text: string) => `<a href="${url}" style="color:${blue};text-decoration:underline">${text}</a>`;
-  const li = (html: string) => `<li style="margin-bottom:10px">${html}</li>`;
-  return `<div dir="rtl" style="background:#f4f7fb;padding:24px 0;font-family:Tahoma,Arial,sans-serif">
-<div style="max-width:600px;margin:0 auto;background:#fff;border-radius:12px;overflow:hidden;border:1px solid #e3e9f2">
-<div style="background:${blue};padding:22px;text-align:center"><div style="color:#fff;font-size:22px;font-weight:bold">مبارك الاجتياز!</div></div>
-<div style="padding:26px 28px;color:#1F3A5F;font-size:15px;line-height:1.9;text-align:right">
-<p style="margin:0 0 6px"><b>مرحبًا ${escapeHtml(data.name)}،</b></p>
-<p style="margin:0 0 16px">أسعد الله أوقاتك بكل خير</p>
-<p>نبارك لك اجتياز <b>تقييم الكفاءة (Competency Assessment)</b>، وفالك الرخصة بإذن الله!</p>
-<p>لاستكمال متطلبات التقديم على اختبار الرخصة، نرجو منك رفع الملفات التالية على موقع البورد (QABA):</p>
-<ol style="padding-right:20px;margin:0 0 18px">
-${li(`<b>شهادة خلو السوابق:</b> يمكن استخراجها من منصة أبشر (${a("https://www.youtube.com/watch?v=SQjjgszLsaQ", "شرح فيديو للطريقة")})، أو من جهة عملك إذا كنت على رأس العمل عبر <b>نموذج الخلفية الجنائية</b> المرفق، ويُرجى تعبئته وتوقيعه من مديرك.`)}
-${li("<b>شهادة الـ 40 ساعة التدريبية.</b>")}
-${li("<b>صورة الهوية الوطنية.</b>")}
-${li("<b>نموذج الساعات (Fieldwork Verification Form)</b> موقّعاً من المشرف، وتجده مرفقاً باسمك في هذا الإيميل.")}
-</ol>
-<p style="margin-bottom:8px">بعد إرفاق جميع الملفات، يُرجى إدخال بيانات المشرف في البورد وفي خانة التوصية (Recommendation):</p>
-<div style="background:#eef4fc;border-right:4px solid ${blue};border-radius:6px;padding:12px 16px;margin-bottom:20px">اسم المشرف: <b dir="ltr">${escapeHtml(data.supervisor.name)}</b><br>البريد الإلكتروني: <b dir="ltr">${escapeHtml(data.supervisor.email)}</b></div>
-<p style="margin-bottom:6px"><b>المرفقات:</b> نموذج الساعات، نموذج الخلفية الجنائية، دليل التسجيل في موقع QABA.</p>
-<hr style="border:none;border-top:1px solid #e3e9f2;margin:22px 0">
-<p style="margin-bottom:8px"><b>للاستعداد لاختبار رخصة ABAT، مواد متوفرة لك في سلوكيرا:</b></p>
-<ul style="padding-right:20px;margin:0 0 18px">
-${li(a(`${store}aba-test/p1695048528?from=search-bar`, "اختبار تجريبي في تحليل السلوك التطبيقي"))}
-${li(a(`${store}%D8%A7%D8%AE%D8%AA%D8%A8%D8%A7%D8%B1-%D8%AA%D8%AC%D8%B1%D9%8A%D8%A8%D9%8A-%D9%84%D9%80-abat-%D8%A8%D8%A7%D9%84%D9%84%D8%BA%D8%A9-%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9/p1114152904?from=search-bar`, "الاختبار التجريبي باللغة العربية"))}
-${li(a(`${store}%D8%A7%D8%AE%D8%AA%D8%A8%D8%A7%D8%B1-%D8%AA%D8%AC%D8%B1%D9%8A%D8%A8%D9%8A-%D9%84%D9%80-abat-%D8%A8%D8%A7%D9%84%D9%84%D8%BA%D8%A9-%D8%A7%D9%84%D8%A7%D9%86%D8%AC%D9%84%D9%8A%D8%B2%D9%8A%D8%A9-abat-mock-exam/p1037435453?from=search-bar`, "الاختبار التجريبي باللغة الإنجليزية"))}
-${li(a(`${store}abatexam-preparationnote/p2136943185?from=search-bar`, "مذكرة الاستعداد لاختبار البورد – فني تحليل السلوك التطبيقي"))}
-</ul>
-<p>لأي استفسار، يسعدنا تواصلك معنا بالرد على هذا البريد.</p>
-<p style="margin-top:18px">مع أطيب التمنيات بالتوفيق في خطواتك القادمة<br><b style="color:${blue};font-size:17px">فريق سلوكيرا</b></p>
-</div></div></div>`;
+  const ink = "#24324A", mute = "#5B6880", line = "#E4EAF3", store = "https://store.sulukera.com/ar/";
+  const font = "font-family:'IBM Plex Sans Arabic',Tahoma,Arial,sans-serif";
+  const table = 'role="presentation" cellpadding="0" cellspacing="0"';
+  const a = (url: string, text: string) => `<a href="${url}" style="color:${PRIMARY};font-weight:600;text-decoration:underline">${text}</a>`;
+  const h = (text: string) => `<h2 style="${font};margin:0 0 14px;font-size:19px;line-height:1.5;font-weight:700;color:${DEEP}">${text}</h2>`;
+  const p = (text: string, margin = "0 0 28px") => `<p style="${font};margin:${margin};font-size:16px;line-height:1.9;color:${ink}">${text}</p>`;
+  const tag = `&nbsp;&nbsp;<span style="display:inline-block;background:#E8F0FF;color:${PRIMARY};font-size:13px;font-weight:600;line-height:1;padding:6px 10px;border-radius:6px;white-space:nowrap">مرفق مع البريد</span>`;
+  const step = (n: number, title: string, note = "", extra = "") => `<tr>
+<td width="34" valign="top" style="${font};padding:18px 0;border-top:1px solid ${line};font-size:20px;font-weight:700;line-height:1.5;color:${PRIMARY}">${n}</td>
+<td valign="top" style="${font};padding:18px 0;border-top:1px solid ${line};font-size:16px;line-height:1.8;color:${ink}"><b style="color:${DEEP}">${title}</b>${extra}${note ? `<div style="color:${mute};font-size:15px;margin-top:4px">${note}</div>` : ""}</td></tr>`;
+  const row = (label: string, value: string) => `<tr><td style="${font};padding:4px 0 4px 20px;font-size:15px;color:${mute};white-space:nowrap">${label}</td><td dir="ltr" align="right" style="${font};padding:4px 0;font-size:16px;font-weight:600;color:${DEEP}">${escapeHtml(value)}</td></tr>`;
+  const link = (path: string, text: string) => `<tr><td style="${font};padding:13px 0;border-top:1px solid ${line};font-size:16px;line-height:1.6">${a(`${store}${path}`, text)}</td></tr>`;
+  return `<!DOCTYPE html>
+<html dir="rtl" lang="ar"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width">
+<style>@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;600;700&display=swap');</style>
+<style>@media(max-width:480px){.pad{padding-left:22px!important;padding-right:22px!important}.big{font-size:26px!important}}</style></head>
+<body style="margin:0;padding:0;background:#EEF2F8"><table ${table} width="100%" dir="rtl" style="background:#EEF2F8"><tr><td align="center" style="padding:28px 12px">
+<table ${table} width="600" dir="rtl" style="width:100%;max-width:600px;background:#fff;border-radius:14px;overflow:hidden;text-align:right">
+<tr><td class="pad" style="background:${DEEP};padding:30px 40px 34px"><img src="${APP_URL}/email-logo.png" width="112" alt="سلوكيرا" style="display:block;border:0;height:auto;margin:0 0 26px;color:#fff">
+<div class="big" style="${font};font-size:31px;line-height:1.4;font-weight:700;color:#fff">مبارك اجتيازك تقييم الكفاءة</div>
+<div style="${font};font-size:17px;line-height:1.7;color:#BFD0F5;margin-top:6px">${escapeHtml(data.name)}</div></td></tr>
+<tr><td class="pad" style="padding:32px 40px 8px">
+${p("أسعد الله أوقاتك بكل خير، وفالك الرخصة بإذن الله. بقي لك التقديم على اختبار رخصة ABAT، وهذه خطواته.")}
+${h("ارفع هذه الملفات على موقع QABA")}
+<table ${table} width="100%" style="margin:0 0 30px">
+${step(1, "نموذج الساعات", "موقّع من المشرف وجاهز للرفع كما هو.", tag)}
+${step(2, "شهادة خلو السوابق", `استخرجها من منصة أبشر، وهذا ${a("https://www.youtube.com/watch?v=SQjjgszLsaQ", "شرح الطريقة بالفيديو")}. وإن كنت على رأس العمل يكفي نموذج الخلفية الجنائية المرفق، يعبّيه مديرك ويوقّعه.`)}
+${step(3, "شهادة الـ 40 ساعة التدريبية")}
+${step(4, "صورة الهوية الوطنية")}
+</table>
+${h("أدخل بيانات المشرف")}
+${p("في خانة بيانات المشرف وفي خانة التوصية Recommendation:", "0 0 12px")}
+<table ${table} width="100%" style="margin:0 0 32px;background:#F4F7FD;border-radius:10px"><tr><td style="padding:16px 20px"><table ${table}>${row("الاسم", data.supervisor.name)}${row("البريد", data.supervisor.email)}</table></td></tr></table>
+${h("المرفقات")}
+${p("نموذج الساعات، ونموذج الخلفية الجنائية، ودليل مصوّر للتسجيل في موقع QABA خطوة بخطوة.")}
+${h("للاستعداد للاختبار")}
+<table ${table} width="100%" style="margin:0 0 28px">
+${link("aba-test/p1695048528?from=search-bar", "اختبار تجريبي في تحليل السلوك التطبيقي")}
+${link("%D8%A7%D8%AE%D8%AA%D8%A8%D8%A7%D8%B1-%D8%AA%D8%AC%D8%B1%D9%8A%D8%A8%D9%8A-%D9%84%D9%80-abat-%D8%A8%D8%A7%D9%84%D9%84%D8%BA%D8%A9-%D8%A7%D9%84%D8%B9%D8%B1%D8%A8%D9%8A%D8%A9/p1114152904?from=search-bar", "الاختبار التجريبي باللغة العربية")}
+${link("%D8%A7%D8%AE%D8%AA%D8%A8%D8%A7%D8%B1-%D8%AA%D8%AC%D8%B1%D9%8A%D8%A8%D9%8A-%D9%84%D9%80-abat-%D8%A8%D8%A7%D9%84%D9%84%D8%BA%D8%A9-%D8%A7%D9%84%D8%A7%D9%86%D8%AC%D9%84%D9%8A%D8%B2%D9%8A%D8%A9-abat-mock-exam/p1037435453?from=search-bar", "الاختبار التجريبي باللغة الإنجليزية")}
+${link("abatexam-preparationnote/p2136943185?from=search-bar", "مذكرة الاستعداد لاختبار البورد")}
+</table></td></tr>
+<tr><td class="pad" style="${font};background:#F4F7FD;padding:22px 40px;font-size:15px;line-height:1.8;color:${mute}">عندك سؤال؟ رد على هذا البريد ونساعدك.<br><b style="color:${DEEP}">فريق سلوكيرا</b></td></tr>
+</table></td></tr></table></body></html>`;
 }
 
 export async function sendCompetencyCompletionEmail(data: CompletionEmail & { to: string; cc?: string; trial?: boolean; attachments: EmailAttachment[] }): Promise<void> {
