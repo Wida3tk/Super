@@ -120,6 +120,8 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
   const ratingCount = Number(supervisor?.ratingCount || reviews.length || 0);
   const initials = (supervisor?.name || "م")[0];
   const seats = supervisor?.availableSeats ?? 0;
+  // While interview booking is paused, nothing on the page may say that booking is open.
+  const interviewPaused = bookingType === "initial_interview" && !INITIAL_INTERVIEW_BOOKING_OPEN;
   const specialization =
     supervisor?.specialization ||
     (supervisor?.accountType === "consultant"
@@ -268,7 +270,7 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
                   <div className="kpi">
                     <div className="kpi-icon">📅</div>
                     <div className="kpi-val" style={{ color: "#10B981" }}>
-                      {availableDates.length}
+                      {interviewPaused ? "قريبًا" : availableDates.length}
                     </div>
                     <div className="kpi-lbl">أيام متاحة</div>
                   </div>
@@ -276,9 +278,9 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
                     <div className="kpi-icon">🪑</div>
                     <div
                       className="kpi-val"
-                      style={{ color: seats > 0 ? "#10B981" : "#94A3B8" }}
+                      style={{ color: seats > 0 && !interviewPaused ? "#10B981" : "#94A3B8" }}
                     >
-                      {seats > 0 ? seats : "قريبًا"}
+                      {seats > 0 && !interviewPaused ? seats : "قريبًا"}
                     </div>
                     <div className="kpi-lbl">مقاعد الحجز</div>
                   </div>
@@ -303,6 +305,10 @@ export default async function SupervisorPage({ params, searchParams }: Props) {
                   }}
                 >
                   ◌ يتم تجهيز الحجز والمواعيد
+                </div>
+              ) : interviewPaused ? (
+                <div className="seats-badge" style={{ background: "#EEF4FF", border: "1px solid #C7D7FE", color: "#0D40FC" }}>
+                  حجز المقابلة الأولية يُفتح قريبًا
                 </div>
               ) : seats > 5 ? (
                 <div className="seats-badge seats-ok">

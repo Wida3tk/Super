@@ -1,6 +1,7 @@
 import { awayOn } from "@/lib/supervisor/leave";
 import { unstable_cache } from "next/cache";
 import Link from "next/link";
+import { INITIAL_INTERVIEW_BOOKING_OPEN } from "@/lib/onboarding/interviewBooking";
 import { getProviderProfile, providerProfiles } from "@/data/providerProfiles";
 import { hasPublicBio, isPublicProvider } from "@/lib/admin/accountType";
 
@@ -127,6 +128,8 @@ export default async function HomePage({ params }: HomePageProps) {
   const consultantProviders = supervisors.filter(
     (provider) => provider.accountType === "consultant",
   );
+  // The consultation card, section and wording appear only while there is a consultant to show.
+  const hasConsultants = consultantProviders.length > 0;
   return (
     <>
       <style>{`
@@ -452,7 +455,7 @@ export default async function HomePage({ params }: HomePageProps) {
               </p>
               <div className="hero-actions">
                 <a href="#supervisors" className="hero-cta">
-                  احجز مقابلتك ←
+                  {INITIAL_INTERVIEW_BOOKING_OPEN ? "احجز مقابلتك ←" : "تعرّف على المشرفين ←"}
                 </a>
                 <Link
                   href={`/${locale}/supervision-journey`}
@@ -536,20 +539,21 @@ export default async function HomePage({ params }: HomePageProps) {
           id="services"
           aria-label="خدمات واجهة الإشراف الموحدة"
         >
-          <div className="services-grid">
+          <div className="services-grid" style={hasConsultants ? undefined : { gridTemplateColumns: "1fr" }}>
             <article className="service-card">
               <div className="service-icon">↗</div>
               <div>
-                <h2>احجز مقابلة أولية</h2>
+                <h2>{INITIAL_INTERVIEW_BOOKING_OPEN ? "احجز مقابلة أولية" : "المقابلة الأولية"}</h2>
                 <p>
                   لقاء تعارفي مع مشرف لمناقشة أهدافك المهنية، توضيح آلية الإشراف
                   ومتطلباته، والإجابة عن أسئلتك قبل اتخاذ قرار البدء.
                 </p>
                 <a href="#supervisors" className="service-link">
-                  اختيار المشرف ←
+                  {INITIAL_INTERVIEW_BOOKING_OPEN ? "اختيار المشرف ←" : "الحجز يُفتح قريبًا، تعرّف على المشرفين ←"}
                 </a>
               </div>
             </article>
+            {hasConsultants && (
             <article className="service-card consult">
               <div className="service-icon">✦</div>
               <div>
@@ -563,6 +567,7 @@ export default async function HomePage({ params }: HomePageProps) {
                 </a>
               </div>
             </article>
+            )}
           </div>
         </section>
 
@@ -576,13 +581,17 @@ export default async function HomePage({ params }: HomePageProps) {
             {[
               {
                 n: "١",
-                t: "اختر نوع الخدمة",
-                d: "حدد مقابلة أولية لبدء الإشراف أو استشارة مهنية في المجال المناسب.",
+                t: hasConsultants ? "اختر نوع الخدمة" : "ابدأ بالمقابلة الأولية",
+                d: hasConsultants
+                  ? "حدد مقابلة أولية لبدء الإشراف أو استشارة مهنية في المجال المناسب."
+                  : "لقاء تعارفي مع المشرف قبل بدء مسار الإشراف.",
               },
               {
                 n: "٢",
-                t: "اختر مقدم الخدمة",
-                d: "تصفح قائمة المشرفين أو المستشارين واختر الخبرة الأنسب لاحتياجك.",
+                t: hasConsultants ? "اختر مقدم الخدمة" : "اختر المشرف",
+                d: hasConsultants
+                  ? "تصفح قائمة المشرفين أو المستشارين واختر الخبرة الأنسب لاحتياجك."
+                  : "تصفح قائمة المشرفين واختر الخبرة الأنسب لاحتياجك.",
               },
               {
                 n: "٣",
@@ -607,7 +616,9 @@ export default async function HomePage({ params }: HomePageProps) {
               <div>
                 <div className="section-title">المشرفون</div>
                 <div className="section-sub">
-                  اختر مشرفًا لحجز المقابلة الأولية وبدء مسار الإشراف
+                  {INITIAL_INTERVIEW_BOOKING_OPEN
+                    ? "اختر مشرفًا لحجز المقابلة الأولية وبدء مسار الإشراف"
+                    : "تعرّف على خبرات المشرفين وتخصصاتهم، وحجز المقابلة الأولية يُفتح قريبًا"}
                 </div>
               </div>
             </div>
@@ -763,6 +774,7 @@ export default async function HomePage({ params }: HomePageProps) {
           )}
         </section>
 
+        {hasConsultants && (
         <section className="section" id="consultants" style={{ paddingTop: 0 }}>
           <div className="section-header">
             <div className="section-title-wrap">
@@ -788,12 +800,6 @@ export default async function HomePage({ params }: HomePageProps) {
               </span>
             )}
           </div>
-          {consultantProviders.length === 0 ? (
-            <div className="empty-state">
-              <div className="empty-ico">✦</div>
-              <div className="empty-txt">لا يوجد مستشارون متاحون حاليًا</div>
-            </div>
-          ) : (
             <>
               <input
                 id="consultants-more"
@@ -889,8 +895,8 @@ export default async function HomePage({ params }: HomePageProps) {
                 </label>
               )}
             </>
-          )}
         </section>
+        )}
 
         {/* FOOTER */}
         <footer className="footer">
