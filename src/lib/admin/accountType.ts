@@ -24,3 +24,12 @@ export const isCompetencyEvaluator = (s?: { competencyEvaluator?: unknown } | nu
 /** Can be in an administrative assistant's scope: takes supervision trainees, or evaluates competency candidates. */
 export const assistantScopeProvider = (s?: { accountType?: unknown; competencyEvaluator?: unknown; isActive?: unknown } | null) =>
   !!s && s.isActive !== false && (offersSupervision(s) || isCompetencyEvaluator(s));
+
+/**
+ * Has a real public bio. Dots, symbols and the placeholder the importer wrote do not count.
+ * The home page lists only providers with one (program owner, 2026-12-31).
+ */
+export const hasPublicBio = (bio: unknown) => {
+  const text = String(bio || "").trim();
+  return !text.startsWith("مشرف إشراف ميداني في سلوكيرا") && (text.match(/\p{L}/gu) || []).length >= 15;
+};

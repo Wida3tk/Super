@@ -2,7 +2,7 @@ import { awayOn } from "@/lib/supervisor/leave";
 import { unstable_cache } from "next/cache";
 import Link from "next/link";
 import { getProviderProfile, providerProfiles } from "@/data/providerProfiles";
-import { isPublicProvider } from "@/lib/admin/accountType";
+import { hasPublicBio, isPublicProvider } from "@/lib/admin/accountType";
 
 export const dynamic = "force-dynamic";
 
@@ -113,6 +113,9 @@ export default async function HomePage({ params }: HomePageProps) {
         totalSessions: 0,
       })),
   ];
+
+  // A provider without a written bio stays off this page until one is added.
+  supervisors = supervisors.filter((provider) => hasPublicBio(provider.bio));
 
   const bookable = (provider: any) =>
     (availableDatesByProvider[provider.id]?.length || 0) > 0 && (provider.availableSeats ?? 0) > 0;
